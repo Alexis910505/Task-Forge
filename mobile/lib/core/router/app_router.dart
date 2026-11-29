@@ -54,7 +54,7 @@ void initAppRouter() {
         }
       }
       if (loggedIn && loc.startsWith('/settings')) {
-        if (!canReadOrganization()) {
+        if (!canWriteOrganization()) {
           return '/dashboard';
         }
       }

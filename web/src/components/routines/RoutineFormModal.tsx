@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiJson } from '@/lib/api';
-import type { ManagedRoutine, RoutineUser } from '@/pages/RoutinesPage';
+import type { ManagedRoutine } from '@/pages/RoutinesPage';
 import { WEEKDAYS } from './RoutineBits';
 
 export type RoutineForm = {
@@ -15,7 +14,6 @@ export type RoutineForm = {
 
 type Props = {
   routine: ManagedRoutine | null;
-  canShare: boolean;
   onClose: () => void;
   /** Devuelve un mensaje de error, o null si se guardó. */
   onSave: (form: RoutineForm) => Promise<string | null>;
@@ -23,41 +21,25 @@ type Props = {
 
 const WORKDAYS = [1, 2, 3, 4, 5];
 
-export function RoutineFormModal({ routine, canShare, onClose, onSave }: Props) {
+export function RoutineFormModal({ routine, onClose, onSave }: Props) {
   const { t } = useTranslation();
   const [form, setForm] = useState<RoutineForm>(() => ({
     name: routine?.name ?? '',
     description: routine?.description ?? '',
-    personal: routine ? routine.personal : !canShare,
+    personal: true,
     weekdays: routine?.weekdays ?? WORKDAYS,
     items: routine?.items.map((i) => ({ id: i.id, key: i.id, title: i.title })) ?? [],
-    assigneeIds: routine?.assignees.map((a) => a.id) ?? [],
+    assigneeIds: [],
   }));
   const [newItem, setNewItem] = useState('');
-  const [users, setUsers] = useState<RoutineUser[]>([]);
-  const [userQuery, setUserQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (form.personal) return;
-    void apiJson<(RoutineUser & { isActive?: boolean })[]>('/users').then((res) => {
-      if (res.ok && res.data) setUsers(res.data.filter((u) => u.isActive !== false));
-    });
-  }, [form.personal]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-
-  const filteredUsers = useMemo(() => {
-    const q = userQuery.trim().toLowerCase();
-    return q
-      ? users.filter((u) => `${u.firstName} ${u.lastName} ${u.email}`.toLowerCase().includes(q))
-      : users;
-  }, [users, userQuery]);
 
   const set = <K extends keyof RoutineForm>(k: K, v: RoutineForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -148,32 +130,6 @@ export function RoutineFormModal({ routine, canShare, onClose, onSave }: Props) 
             />
           </div>
 
-          {!routine && canShare ? (
-            <div>
-              <span className={label}>{t('routines.form.who')}</span>
-              <div className="grid grid-cols-2 gap-2">
-                {[true, false].map((p) => (
-                  <button
-                    key={String(p)}
-                    type="button"
-                    onClick={() => set('personal', p)}
-                    className={[
-                      'rounded-lg border p-3 text-left',
-                      form.personal === p ? 'border-primary bg-primary/10' : 'border-outline-variant hover:bg-surface-container-low',
-                    ].join(' ')}
-                  >
-                    <p className="text-sm font-semibold text-on-surface">
-                      {p ? t('routines.personal') : t('routines.shared')}
-                    </p>
-                    <p className="text-[11px] text-on-surface-variant">
-                      {p ? t('routines.form.personalHint') : t('routines.form.sharedHint')}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
           <div>
             <div className="mb-2 flex items-center justify-between">
               <span className={label.replace('mb-2 ', '')}>{t('routines.form.days')}</span>
@@ -260,46 +216,6 @@ export function RoutineFormModal({ routine, canShare, onClose, onSave }: Props) 
             </div>
             {routine ? <p className="mt-2 text-[11px] text-on-surface-variant">{t('routines.form.editStepsHint')}</p> : null}
           </div>
-
-          {!form.personal ? (
-            <div>
-              <span className={label}>{t('routines.form.assignees')}</span>
-              <p className="mb-2 text-[11px] text-on-surface-variant">{t('routines.form.assigneesHint')}</p>
-              <input
-                className={`${input} mb-2 py-2`}
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder={t('routines.form.searchUsers')}
-                aria-label={t('routines.form.searchUsers')}
-              />
-              <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-outline-variant p-2">
-                {filteredUsers.map((u) => (
-                  <label key={u.id} className="flex cursor-pointer items-center gap-3 rounded px-2 py-1.5 hover:bg-surface-container-low">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 accent-primary"
-                      checked={form.assigneeIds.includes(u.id)}
-                      onChange={(e) =>
-                        set(
-                          'assigneeIds',
-                          e.target.checked ? [...form.assigneeIds, u.id] : form.assigneeIds.filter((x) => x !== u.id),
-                        )
-                      }
-                    />
-                    <span className="text-sm text-on-surface">
-                      {`${u.firstName} ${u.lastName}`.trim() || u.email}
-                      <span className="ms-2 text-xs text-on-surface-variant">{u.email}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <p className="mt-1 text-[11px] font-semibold text-on-surface-variant">
-                {form.assigneeIds.length
-                  ? t('routines.form.assigneesCount', { count: form.assigneeIds.length })
-                  : t('routines.everyone')}
-              </p>
-            </div>
-          ) : null}
 
           {error ? (
             <p className="text-sm text-error" role="alert">

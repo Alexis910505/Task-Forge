@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/auth/AuthContext';
 import { apiJson } from '@/lib/api';
 import { todayLocalDateString } from '@/lib/dueDates';
-import { userHasPermission } from '@/lib/rolePermissions';
 import { RoutineFormModal, type RoutineForm } from '@/components/routines/RoutineFormModal';
 import { RoutineStatsModal } from '@/components/routines/RoutineStatsModal';
 import { ProgressRing, RoutineHistoryStrip, WeekdayChips } from '@/components/routines/RoutineBits';
@@ -40,8 +38,6 @@ export type ManagedRoutine = {
 
 export function RoutinesPage() {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const canShare = userHasPermission(user, 'tasks:assign');
   const [date] = useState(todayLocalDateString);
   const [today, setToday] = useState<TodayRoutine[]>([]);
   const [all, setAll] = useState<ManagedRoutine[]>([]);
@@ -104,8 +100,7 @@ export function RoutinesPage() {
       description: form.description,
       weekdays: form.weekdays,
       items: form.items.map((i) => ({ ...(i.id ? { id: i.id } : {}), title: i.title })),
-      ...(id ? {} : { personal: form.personal }),
-      ...(form.personal ? {} : { assigneeIds: form.assigneeIds }),
+      ...(id ? {} : { personal: true }),
     });
     const res = await apiJson(id ? `/routines/${id}` : '/routines', { method: id ? 'PATCH' : 'POST', body });
     if (!res.ok) {
@@ -184,7 +179,7 @@ export function RoutinesPage() {
                     <div className="min-w-0 flex-1">
                       <h3 className="truncate text-base font-semibold text-on-surface">{r.name}</h3>
                       <p className="mt-0.5 text-xs text-on-surface-variant">
-                        {r.personal ? t('routines.personal') : t('routines.shared')}
+                        {t('routines.onlyMe')}
                         {r.completed ? ` · ${t('routines.completedToday')}` : ''}
                       </p>
                       {r.description ? (
@@ -251,7 +246,6 @@ export function RoutinesPage() {
                     <th className="px-4 py-3">{t('routines.colName')}</th>
                     <th className="hidden px-4 py-3 md:table-cell">{t('routines.colDays')}</th>
                     <th className="hidden px-4 py-3 sm:table-cell">{t('routines.colSteps')}</th>
-                    <th className="hidden px-4 py-3 lg:table-cell">{t('routines.colWho')}</th>
                     <th className="px-4 py-3 text-right">
                       <span className="sr-only">{t('routines.colActions')}</span>
                     </th>
@@ -262,21 +256,12 @@ export function RoutinesPage() {
                     <tr key={r.id}>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-on-surface">{r.name}</p>
-                        <p className="text-xs text-on-surface-variant">
-                          {r.personal ? t('routines.personal') : t('routines.shared')}
-                        </p>
+                        <p className="text-xs text-on-surface-variant">{t('routines.onlyMe')}</p>
                       </td>
                       <td className="hidden px-4 py-3 md:table-cell">
                         <WeekdayChips weekdays={r.weekdays} />
                       </td>
                       <td className="hidden px-4 py-3 text-on-surface-variant sm:table-cell">{r.items.length}</td>
-                      <td className="hidden px-4 py-3 text-xs text-on-surface-variant lg:table-cell">
-                        {r.personal
-                          ? t('routines.onlyMe')
-                          : r.assignees.length
-                            ? r.assignees.map((a) => `${a.firstName} ${a.lastName}`.trim() || a.email).join(', ')
-                            : t('routines.everyone')}
-                      </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-1">
                           <IconButton icon="insights" label={t('routines.viewStats')} onClick={() => setStatsFor(r)} />
@@ -300,7 +285,6 @@ export function RoutinesPage() {
       {editing ? (
         <RoutineFormModal
           routine={editing === 'new' ? null : editing}
-          canShare={canShare}
           onClose={() => setEditing(null)}
           onSave={(form) => save(form, editing === 'new' ? undefined : editing.id)}
         />

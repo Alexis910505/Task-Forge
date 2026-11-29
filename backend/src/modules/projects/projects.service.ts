@@ -1,6 +1,7 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { projectListWhere, resolveAccessScope } from '../../core/security/access-scope';
+import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
@@ -28,14 +29,12 @@ export class ProjectsService {
   }
 
   async create(user: RequestUser, dto: CreateProjectDto) {
-    const scope = await resolveAccessScope(
-      this.prisma,
-      user.userId,
-      user.organizationId,
-      user.role,
-    );
-    if (scope.role === 'DEPT_HEAD') {
-      if (!dto.departmentId || dto.departmentId !== scope.departmentId) {
+    if (!dto.departmentId) {
+      throw new BadRequestException('El proyecto tiene que pertenecer a un departamento');
+    }
+    // Sin «Gestionar todos los departamentos» el proyecto queda en el suyo.
+    if (!userCan(user, 'departments:write_all')) {
+      if (!user.departmentId || dto.departmentId !== user.departmentId) {
         throw new ForbiddenException('Solo puedes crear proyectos en tu departamento');
       }
     }
@@ -76,24 +75,14 @@ export class ProjectsService {
   }
 
   async update(user: RequestUser, id: string, dto: UpdateProjectDto) {
-    const scope = await resolveAccessScope(
-      this.prisma,
-      user.userId,
-      user.organizationId,
-      user.role,
-    );
     const project = await this.ensureExists(user.organizationId, id);
-    if (!scope.unrestricted) {
-      if (scope.role === 'DEPT_HEAD') {
-        if (!project.departmentId || project.departmentId !== scope.departmentId) {
-          throw new ForbiddenException('No puedes editar proyectos fuera de tu departamento');
-        }
-        if (dto.departmentId !== undefined && dto.departmentId !== scope.departmentId) {
-          throw new ForbiddenException('No puedes mover el proyecto a otro departamento');
-        }
-      } else {
-        throw new ForbiddenException('No tienes permiso para editar este proyecto');
-      }
+    this.assertOwnDepartmentProject(user, project.departmentId);
+    if (
+      dto.departmentId !== undefined &&
+      dto.departmentId !== project.departmentId &&
+      !userCan(user, 'departments:write_all')
+    ) {
+      throw new ForbiddenException('No puedes mover el proyecto a otro departamento');
     }
     if (dto.departmentId) {
       const d = await this.prisma.department.findFirst({
@@ -124,24 +113,17 @@ export class ProjectsService {
   }
 
   async remove(user: RequestUser, id: string) {
-    const scope = await resolveAccessScope(
-      this.prisma,
-      user.userId,
-      user.organizationId,
-      user.role,
-    );
     const project = await this.ensureExists(user.organizationId, id);
-    if (!scope.unrestricted) {
-      if (
-        scope.role !== 'DEPT_HEAD' ||
-        !project.departmentId ||
-        project.departmentId !== scope.departmentId
-      ) {
-        throw new ForbiddenException('No puedes eliminar este proyecto');
-      }
-    }
+    this.assertOwnDepartmentProject(user, project.departmentId);
     await this.prisma.project.delete({ where: { id } });
     return { deleted: true };
+  }
+
+  private assertOwnDepartmentProject(user: RequestUser, departmentId: string | null) {
+    if (userCan(user, 'departments:write_all') || !userCan(user, 'departments:write')) return;
+    if (!user.departmentId || departmentId !== user.departmentId) {
+      throw new ForbiddenException('Solo puedes gestionar proyectos de tu departamento');
+    }
   }
 
   private async ensureExists(organizationId: string, id: string) {

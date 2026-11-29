@@ -6,6 +6,8 @@ import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
 import { RolesGuard } from './core/guards/roles.guard';
 import { PermissionsGuard } from './core/guards/permissions.guard';
 import { StorageModule } from './core/storage/storage.module';
+import { MailModule } from './core/mail/mail.module';
+import { TaskAccessModule } from './core/security/task-access.service';
 import { HealthController } from './core/health/health.controller';
 import { PrismaModule } from './core/prisma/prisma.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
@@ -26,6 +28,9 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { RoutinesModule } from './modules/routines/routines.module';
 import { EventsModule } from './websocket/events.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { WorkspaceAlertsModule } from './modules/workspace/workspace-alerts.module';
+import { PlatformModule } from './modules/platform/platform.module';
 
 @Module({
   imports: [
@@ -35,6 +40,8 @@ import { EventsModule } from './websocket/events.module';
     }),
     PrismaModule,
     StorageModule,
+    MailModule,
+    TaskAccessModule,
     OrganizationsModule,
     AuthModule,
     UsersModule,
@@ -52,6 +59,9 @@ import { EventsModule } from './websocket/events.module';
     DashboardModule,
     ReportsModule,
     RoutinesModule,
+    IntegrationsModule,
+    WorkspaceAlertsModule,
+    PlatformModule,
     EventsModule,
   ],
   controllers: [HealthController],

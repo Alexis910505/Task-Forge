@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import i18n from '@/i18n/config';
 import {
   API_UNREACHABLE_EVENT,
   AUTH_EXPIRED_EVENT,
+  PERMISSIONS_STALE_EVENT,
   apiFetch,
   apiPath,
   clearStoredTokens,
@@ -28,9 +29,13 @@ export type AuthUser = {
 
 type AuthContextValue = {
   ready: boolean;
+  /** Un apartado devolvió 403: se están releyendo los permisos antes de seguir. */
+  accessSyncing: boolean;
   user: AuthUser | null;
   isAuthenticated: boolean;
-  login: (input: { organizationSlug: string; email: string; password: string }) => Promise<void>;
+  login: (input: { organizationSlug: string; email: string; password: string; totp?: string }) => Promise<void>;
+  /** Guarda una sesión ya emitida (Microsoft o invitación) y carga el perfil. */
+  completeLogin: (tokens: { accessToken?: string; refreshToken?: string }) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
@@ -39,7 +44,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [accessSyncing, setAccessSyncing] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const syncingRef = useRef(false);
+  const heldPath = useRef<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
     let res: Response;
@@ -63,6 +71,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((await res.json()) as AuthUser);
   }, []);
 
+  /** Relee el perfil sin echar al usuario si el servidor falla un momento. */
+  const syncAccess = useCallback((hold: boolean) => {
+    if (hold) {
+      setAccessSyncing(true);
+    }
+    if (syncingRef.current) {
+      return;
+    }
+    syncingRef.current = true;
+    void (async () => {
+      try {
+        const res = await apiFetch('/users/me');
+        if (res.status === 401 || res.status === 403) {
+          setUser(null);
+          clearStoredTokens();
+          return;
+        }
+        if (!res.ok) {
+          return;
+        }
+        const next = (await res.json()) as AuthUser;
+        setUser((prev) => {
+          const prevPerms = (prev?.role.permissions ?? []).join('|');
+          const nextPerms = (next.role.permissions ?? []).join('|');
+          if (prevPerms !== nextPerms) {
+            heldPath.current = null;
+          }
+          return next;
+        });
+      } catch {
+        /* sin red: se conserva la sesión que ya había */
+      } finally {
+        syncingRef.current = false;
+        setAccessSyncing(false);
+      }
+    })();
+  }, []);
+
   useEffect(() => {
     const token = localStorage.getItem('tf_access');
     if (!token) {
@@ -84,12 +130,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onUnreachable = () => {
       setUser(null);
     };
+    const onPermissionsStale = (event: Event) => {
+      const detail = (event as CustomEvent<{ method?: string; path?: string }>).detail;
+      const method = detail?.method ?? 'GET';
+      const path = detail?.path ?? '';
+      const hold = method === 'GET' && heldPath.current !== path;
+      if (hold) {
+        heldPath.current = path;
+      }
+      syncAccess(hold);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncAccess(false);
+      }
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     window.addEventListener(API_UNREACHABLE_EVENT, onUnreachable);
+    window.addEventListener(PERMISSIONS_STALE_EVENT, onPermissionsStale);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
       window.removeEventListener(API_UNREACHABLE_EVENT, onUnreachable);
+      window.removeEventListener(PERMISSIONS_STALE_EVENT, onPermissionsStale);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
+  }, [syncAccess]);
+
+  const completeLogin = useCallback(async (data: { accessToken?: string; refreshToken?: string }) => {
+    if (!data.accessToken || !data.refreshToken) {
+      throw new Error(i18n.t('errors.loginInvalidResponse'));
+    }
+    setStoredTokens(data.accessToken, data.refreshToken);
+    const me = await apiFetch('/users/me');
+    if (!me.ok) {
+      clearStoredTokens();
+      throw new Error(i18n.t('errors.profileLoadFailed'));
+    }
+    setUser((await me.json()) as AuthUser);
   }, []);
 
   const login = useCallback(async (input: { organizationSlug: string; email: string; password: string }) => {
@@ -102,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           organizationSlug: input.organizationSlug.trim().toLowerCase(),
           email: input.email.trim().toLowerCase(),
           password: input.password,
+          ...(input.totp ? { totp: input.totp } : {}),
           ...clientSessionPayload(),
         }),
       });
@@ -117,29 +198,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const data = (await res.json().catch(() => ({}))) as {
       accessToken?: string;
       refreshToken?: string;
-      message?: string | string[];
+      message?: string | string[] | { message?: string; code?: string };
       code?: string;
+      enrollToken?: string;
+      secret?: string;
     };
     if (!res.ok) {
+      const nested = data.message && typeof data.message === 'object' && !Array.isArray(data.message) ? data.message : null;
+      const code = data.code ?? nested?.code;
       let msg: string | undefined;
-      if (Array.isArray(data.message)) {
-        msg = data.message.join(', ');
-      } else if (typeof data.message === 'string') {
-        msg = data.message;
-      }
-      throw new Error(msg || data.code || `HTTP ${res.status}`);
+      if (Array.isArray(data.message)) msg = data.message.join(', ');
+      else if (typeof data.message === 'string') msg = data.message;
+      else if (nested?.message) msg = nested.message;
+      const err = new Error(msg || code || `HTTP ${res.status}`) as Error & {
+        code?: string;
+        enrollToken?: string;
+        secret?: string;
+      };
+      err.code = code;
+      err.enrollToken = data.enrollToken;
+      err.secret = data.secret;
+      throw err;
     }
-    if (!data.accessToken || !data.refreshToken) {
-      throw new Error(i18n.t('errors.loginInvalidResponse'));
-    }
-    setStoredTokens(data.accessToken, data.refreshToken);
-    const me = await apiFetch('/users/me');
-    if (!me.ok) {
-      clearStoredTokens();
-      throw new Error(i18n.t('errors.profileLoadFailed'));
-    }
-    setUser((await me.json()) as AuthUser);
-  }, []);
+    await completeLogin(data);
+  }, [completeLogin]);
 
   const logout = useCallback(async () => {
     const { refresh } = getStoredTokens();
@@ -158,13 +240,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       ready,
+      accessSyncing,
       user,
       isAuthenticated: user != null,
       login,
+      completeLogin,
       logout,
       refreshProfile,
     }),
-    [ready, user, login, logout, refreshProfile],
+    [ready, accessSyncing, user, login, completeLogin, logout, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

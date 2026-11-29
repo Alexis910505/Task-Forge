@@ -5,6 +5,7 @@ import { BrandLogo } from '@/components/branding/BrandLogo';
 import { userHasPermission } from '@/lib/rolePermissions';
 
 const navRoutes = [
+  { to: '/stats', key: 'nav.stats', icon: 'monitoring', permission: 'platform:read' as const },
   { to: '/dashboard', key: 'nav.work', icon: 'assignment', permission: 'dashboard:read' as const },
   { to: '/kanban', key: 'nav.kanban', icon: 'format_list_bulleted', permission: 'boards:read' as const },
   { to: '/routines', key: 'nav.routines', icon: 'checklist', permission: 'tasks:read' as const },
@@ -57,13 +58,15 @@ export function Sidebar() {
           <span className="material-symbols-outlined text-xl">person</span>
           {t('nav.profile')}
         </NavLink>
-        <NavLink
-          to="/settings"
-          className="flex items-center gap-3 rounded px-4 py-3 text-xs font-bold uppercase text-inverse-on-surface/80 hover:bg-white/5"
-        >
-          <span className="material-symbols-outlined text-xl">settings</span>
-          {t('nav.settings')}
-        </NavLink>
+        {userHasPermission(user, 'organizations:write') ? (
+          <NavLink
+            to="/settings"
+            className="flex items-center gap-3 rounded px-4 py-3 text-xs font-bold uppercase text-inverse-on-surface/80 hover:bg-white/5"
+          >
+            <span className="material-symbols-outlined text-xl">settings</span>
+            {t('nav.settings')}
+          </NavLink>
+        ) : null}
         <SidebarLogout />
         <a
           href="https://github.com"

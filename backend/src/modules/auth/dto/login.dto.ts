@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches, MinLength } from 'class-validator';
 import { ClientSessionDto } from './client-session.dto';
 
 export class LoginDto extends ClientSessionDto {
@@ -17,4 +17,10 @@ export class LoginDto extends ClientSessionDto {
   @IsString()
   @MinLength(1)
   password!: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{6}$/)
+  totp?: string;
 }

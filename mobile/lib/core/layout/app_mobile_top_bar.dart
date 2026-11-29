@@ -5,6 +5,7 @@ import 'package:task_forge_app/l10n/gen/app_localizations.dart';
 
 import '../../features/notifications/application/notifications_unread_provider.dart';
 import '../branding/app_logo.dart';
+import '../security/user_permissions_provider.dart';
 
 /// Avatar del usuario; navega a `/profile` al pulsar.
 class AppProfileAvatarButton extends StatelessWidget {
@@ -99,14 +100,15 @@ class AppMobileTopBar extends StatelessWidget {
                 ),
               ),
             ),
-            IconButton(
-              tooltip: l10n.navSettings,
-              onPressed: () => GoRouter.of(context).go('/settings'),
-              icon: Icon(
-                Icons.settings_outlined,
-                color: scheme.onSurfaceVariant,
+            if (canWriteOrganization())
+              IconButton(
+                tooltip: l10n.navSettings,
+                onPressed: () => GoRouter.of(context).go('/settings'),
+                icon: Icon(
+                  Icons.settings_outlined,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-            ),
             AppProfileAvatarButton(profile: profile),
           ],
         ),

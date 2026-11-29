@@ -20,6 +20,13 @@ export class TeamsController {
     return this.teams.findAll(req.user);
   }
 
+  @Get('mine')
+  @RequirePermissions('tasks:read')
+  @ApiOperation({ summary: 'Equipos a los que pertenezco, para crear una tarea. No abre el apartado Equipos.' })
+  findMine(@Req() req: Request & { user: RequestUser }) {
+    return this.teams.findMine(req.user);
+  }
+
   @Post()
   @RequirePermissions('teams:write')
   @ApiOperation({ summary: 'Crear equipo (admin o jefe de depto)' })

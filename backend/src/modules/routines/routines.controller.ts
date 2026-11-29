@@ -21,7 +21,7 @@ export class RoutinesController {
 
   @Get()
   @RequirePermissions('tasks:read')
-  @ApiOperation({ summary: 'Rutinas que veo o gestiono' })
+  @ApiOperation({ summary: 'Mis rutinas. Nadie más las ve.' })
   list(@Req() req: Req) {
     return this.routines.list(req.user);
   }
@@ -35,7 +35,7 @@ export class RoutinesController {
 
   @Post()
   @RequirePermissions('tasks:read')
-  @ApiOperation({ summary: 'Crear rutina (personal, o compartida con permiso tasks:assign)' })
+  @ApiOperation({ summary: 'Crear una rutina personal. Solo la ve quien la crea.' })
   create(@Req() req: Req, @Body() dto: CreateRoutineDto) {
     return this.routines.create(req.user, dto);
   }

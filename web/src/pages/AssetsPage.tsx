@@ -48,7 +48,6 @@ function toDateInput(value?: string | null): string {
 export function AssetsPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  // Inventario: todos los roles con assets:write pueden gestionar (y por política todos lo tienen).
   const canWrite = userHasPermission(user, 'assets:write');
 
   const [tab, setTab] = useState<TabKey>('assets');
@@ -224,24 +223,15 @@ export function AssetsPage() {
         title={t('assets.title')}
         subtitle={t('assets.subtitleLive')}
         actions={
-          <div className="flex flex-wrap gap-2">
+          canWrite && tab === 'assets' ? (
             <button
               type="button"
-              onClick={() => void load()}
-              className="rounded-lg border border-outline-variant px-4 py-2 text-xs font-bold uppercase"
+              onClick={() => openCreate()}
+              className="rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary"
             >
-              {t('common.retry')}
+              {t('assets.register')}
             </button>
-            {canWrite && tab === 'assets' ? (
-              <button
-                type="button"
-                onClick={() => openCreate()}
-                className="rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary"
-              >
-                {t('assets.register')}
-              </button>
-            ) : null}
-          </div>
+          ) : undefined
         }
       />
 

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useAuth } from '@/auth/AuthContext';
 import { apiJson } from '@/lib/api';
+import { userHasPermission } from '@/lib/rolePermissions';
 
 type NotificationsContextValue = {
   unreadCount: number;
@@ -23,12 +24,13 @@ type NotificationsContextValue = {
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const canRead = isAuthenticated && userHasPermission(user, 'notifications:read');
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsRevision, setNotificationsRevision] = useState(0);
 
   const refreshUnread = useCallback(async () => {
-    if (!isAuthenticated) {
+    if (!canRead) {
       setUnreadCount(0);
       return;
     }
@@ -36,7 +38,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (res.ok && res.data) {
       setUnreadCount(res.data.count);
     }
-  }, [isAuthenticated]);
+  }, [canRead]);
 
   const bumpList = useCallback(() => {
     setNotificationsRevision((r) => r + 1);
@@ -61,7 +63,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshUnread();
-    if (!isAuthenticated) return;
+    if (!canRead) return;
 
     const id = window.setInterval(() => void refreshUnread(), 60_000);
     const onFocus = () => void refreshUnread();
@@ -77,7 +79,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [isAuthenticated, refreshUnread]);
+  }, [canRead, refreshUnread]);
 
   const value = useMemo(
     () => ({

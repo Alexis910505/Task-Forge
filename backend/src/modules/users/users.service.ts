@@ -1,25 +1,52 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, TaskStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
+import { InvitationsService } from '../auth/invitations.service';
+import { effectivePermissions, isDepartmentBoundRole } from '../../core/security/role-chain';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
+  isAccessManagerRole,
   canAssignRole,
+  canSeeRole,
   canManageOtherUserByHierarchy,
   canManageUserByHierarchy,
+  managesOperatorsOnly,
+  userCan,
 } from '../../core/security/role-permissions';
+import { WorkspaceAlertsService } from '../workspace/workspace-alerts.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
-type ActorRef = { userId: string; role: string };
+type ActorRef = {
+  userId: string;
+  role: string;
+  permissions?: readonly string[];
+  departmentId?: string | null;
+};
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly invitations: InvitationsService,
+    private readonly alerts: WorkspaceAlertsService,
+  ) {}
 
-  findAll(organizationId: string) {
-    return this.prisma.user.findMany({
-      where: { organizationId },
+  async findAll(
+    organizationId: string,
+    actor?: { role: string; permissions?: readonly string[]; departmentId?: string | null },
+  ) {
+    const ownDepartment =
+      !!actor &&
+      (isDepartmentBoundRole(actor.role) ||
+        (userCan(actor, 'departments:write') && !userCan(actor, 'departments:write_all')));
+    const users = await this.prisma.user.findMany({
+      where: {
+        organizationId,
+        ...(ownDepartment ? { departmentId: actor?.departmentId ?? '__none__' } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -31,11 +58,43 @@ export class UsersService {
         createdAt: true,
         role: true,
         department: true,
+        inviteExpiresAt: true,
+        microsoftOid: true,
       },
     });
+    return users
+      .filter((u) => !actor || canSeeRole(actor, u.role.name))
+      .map(({ inviteExpiresAt, microsoftOid, ...u }) => ({
+        ...u,
+        invitationPending: inviteExpiresAt != null,
+        invitationExpired: inviteExpiresAt != null && inviteExpiresAt < new Date(),
+        microsoftLinked: microsoftOid != null,
+      }));
   }
 
-  async findOne(organizationId: string, id: string) {
+  async displayName(userId: string): Promise<string | undefined> {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
+    return u ? `${u.firstName} ${u.lastName}`.trim() || undefined : undefined;
+  }
+
+  /** (Re)envía el enlace de invitación a un usuario. */
+  async invite(organizationId: string, id: string, actor: ActorRef & { name?: string }) {
+    const target = await this.prisma.user.findFirst({
+      where: { id, organizationId },
+      select: { id: true, role: { select: { name: true } } },
+    });
+    if (!target) throw new NotFoundException();
+    if (!canManageUserByHierarchy(actor.role, actor.userId, target.role.name, target.id)) {
+      throw new ForbiddenException();
+    }
+    return this.invitations.invite(organizationId, id, actor.name);
+  }
+
+  async findOne(
+    organizationId: string,
+    id: string,
+    actor?: { role: string; permissions?: readonly string[] },
+  ) {
     const user = await this.prisma.user.findFirst({
       where: { id, organizationId },
       select: {
@@ -51,7 +110,7 @@ export class UsersService {
         teamMembers: { include: { team: true } },
       },
     });
-    if (!user) {
+    if (!user || (actor && !canSeeRole(actor, user.role.name))) {
       throw new NotFoundException();
     }
     return user;
@@ -67,6 +126,7 @@ export class UsersService {
         firstName: true,
         lastName: true,
         isActive: true,
+        totpEnabled: true,
         createdAt: true,
         role: {
           select: {
@@ -83,7 +143,18 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException();
     }
-    return user;
+    return {
+      ...user,
+      role: {
+        ...user.role,
+        permissions: await effectivePermissions(
+          this.prisma,
+          organizationId,
+          user.role.name,
+          user.role.permissions,
+        ),
+      },
+    };
   }
 
   async getMyProfile(organizationId: string, userId: string) {
@@ -181,7 +252,8 @@ export class UsersService {
         : null;
 
     const denom = completedMonth + overdueOpen;
-    const efficiencyPercent = denom > 0 ? Math.round((completedMonth / denom) * 1000) / 10 : 100;
+    const efficiencyPercent =
+      denom > 0 ? Math.round((completedMonth / denom) * 1000) / 10 : null;
 
     let monthTrendPercent: number | null = null;
     if (completedPrevMonth > 0) {
@@ -242,12 +314,40 @@ export class UsersService {
     });
   }
 
-  async create(organizationId: string, dto: CreateUserDto) {
+  async create(
+    organizationId: string,
+    dto: CreateUserDto,
+    inviterName?: string,
+    actor: { role: string; permissions?: readonly string[]; departmentId?: string | null } = {
+      role: 'ADMIN',
+    },
+  ) {
     const role = await this.prisma.role.findFirst({
       where: { id: dto.roleId, organizationId },
     });
     if (!role) {
       throw new NotFoundException('Rol no válido para la organización');
+    }
+    const operatorOnly = managesOperatorsOnly(actor);
+    const canCreate =
+      operatorOnly || isAccessManagerRole(actor.role) || userCan(actor, 'users:assign_roles');
+    if (!canCreate) {
+      throw new ForbiddenException('No puedes crear usuarios');
+    }
+    if (operatorOnly && role.name !== 'WORKER') {
+      throw new ForbiddenException('Solo puedes crear usuarios operario');
+    }
+    if (!canAssignRole(actor.role, role.name)) {
+      throw new ForbiddenException('No puedes crear usuarios con ese rol');
+    }
+    if (
+      isDepartmentBoundRole(actor.role) ||
+      (userCan(actor, 'departments:write') && !userCan(actor, 'departments:write_all'))
+    ) {
+      if (!actor.departmentId) {
+        throw new ForbiddenException('No tienes un departamento');
+      }
+      dto.departmentId = actor.departmentId;
     }
     if (dto.departmentId) {
       const dept = await this.prisma.department.findFirst({
@@ -257,8 +357,9 @@ export class UsersService {
         throw new NotFoundException('Departamento no encontrado');
       }
     }
-    const passwordHash = await bcrypt.hash(dto.password, 10);
-    return this.prisma.user.create({
+    // Sin contraseña: contraseña aleatoria inservible + enlace de invitación.
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const created = await this.prisma.user.create({
       data: {
         organizationId,
         email: dto.email.toLowerCase().trim(),
@@ -280,6 +381,8 @@ export class UsersService {
         department: true,
       },
     });
+    const invitation = await this.invitations.invite(organizationId, created.id, inviterName);
+    return { ...created, invitation };
   }
 
   async update(organizationId: string, id: string, dto: UpdateUserDto, actor: ActorRef) {
@@ -287,11 +390,31 @@ export class UsersService {
       where: { id, organizationId },
       select: {
         id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        isActive: true,
+        departmentId: true,
         role: { select: { id: true, name: true } },
       },
     });
     if (!target) {
       throw new NotFoundException();
+    }
+
+    if (managesOperatorsOnly(actor) && target.role.name !== 'WORKER') {
+      throw new ForbiddenException('Solo puedes modificar el estado de los operarios');
+    }
+    if (
+      isDepartmentBoundRole(actor.role) ||
+      (userCan(actor, 'departments:write') && !userCan(actor, 'departments:write_all'))
+    ) {
+      if (!actor.departmentId || target.departmentId !== actor.departmentId) {
+        throw new ForbiddenException('Solo puedes gestionar personas de tu departamento');
+      }
+      if (dto.departmentId !== undefined && dto.departmentId !== actor.departmentId) {
+        throw new ForbiddenException('Solo puedes asignar personas a tu departamento');
+      }
     }
 
     if (
@@ -304,6 +427,8 @@ export class UsersService {
 
     const isSelf = actor.userId === id;
     const isAdmin = actor.role === 'ADMIN';
+    /** Super Admin o IT: pueden cambiar correo y contraseña de quien gestionan. */
+    const managesAccess = isAccessManagerRole(actor.role);
 
     let nextRoleId = target.role.id;
     if (dto.roleId) {
@@ -315,6 +440,9 @@ export class UsersService {
       }
       if (isSelf && !isAdmin && dto.roleId !== target.role.id) {
         throw new ForbiddenException('No puedes cambiar tu propio rol');
+      }
+      if (managesOperatorsOnly(actor) && (target.role.name !== 'WORKER' || role.name !== 'WORKER')) {
+        throw new ForbiddenException('Solo puedes mantener como operario a quien ya lo es');
       }
       if (!canAssignRole(actor.role, role.name)) {
         throw new ForbiddenException('Solo puedes asignar roles inferiores al tuyo');
@@ -343,8 +471,8 @@ export class UsersService {
     }
 
     if (email !== undefined) {
-      if (!isAdmin) {
-        throw new ForbiddenException('Solo el administrador puede cambiar el correo');
+      if (!managesAccess) {
+        throw new ForbiddenException('Solo el Super Admin o IT pueden cambiar el correo');
       }
       const normalized = email.toLowerCase().trim();
       const clash = await this.prisma.user.findFirst({
@@ -362,15 +490,16 @@ export class UsersService {
     }
 
     if (password) {
-      if (!isAdmin) {
+      if (!managesAccess) {
         throw new ForbiddenException(
-          'Solo el administrador puede cambiar la contraseña de otros usuarios',
+          'Solo el Super Admin o IT pueden cambiar la contraseña de otros usuarios',
         );
       }
       data.passwordHash = await bcrypt.hash(password, 10);
+      data.passwordChangedAt = new Date();
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data,
       select: {
@@ -384,6 +513,16 @@ export class UsersService {
         department: true,
       },
     });
+    if (dto.isActive !== undefined && dto.isActive !== target.isActive) {
+      const person = `${target.firstName} ${target.lastName}`.trim();
+      void this.alerts.deploymentChanged({
+        organizationId,
+        actorUserId: actor.userId,
+        personName: person,
+        change: dto.isActive ? 'pasó a activo' : 'pasó a inactivo',
+      });
+    }
+    return updated;
   }
 
   async remove(organizationId: string, id: string, actor: ActorRef) {
@@ -399,6 +538,9 @@ export class UsersService {
     });
     if (!target) {
       throw new NotFoundException();
+    }
+    if (managesOperatorsOnly(actor)) {
+      throw new ForbiddenException('No puedes eliminar usuarios. Cambia el estado del operario');
     }
     if (!canManageOtherUserByHierarchy(actor.role, target.role.name)) {
       throw new ForbiddenException(

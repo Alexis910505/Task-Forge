@@ -42,6 +42,15 @@ type SubtaskProgress = {
   percent: number;
 };
 
+type TaskTeamLink = {
+  teamId: string;
+  scope: 'ALL' | 'PICKED';
+  team: { id: string; name: string };
+  members: TaskUser[];
+  operators: TaskUser[];
+  canDistribute: boolean;
+};
+
 type TaskDetail = {
   id: string;
   title: string;
@@ -51,6 +60,7 @@ type TaskDetail = {
   location?: string | null;
   dueDate?: string | null;
   assignee?: TaskUser | null;
+  teams?: TaskTeamLink[];
   createdBy?: TaskUser | null;
   board?: { id: string; name: string; projectId?: string };
   parentTask?: { id: string; title: string; status?: string } | null;
@@ -82,6 +92,83 @@ function userName(u: TaskUser | null | undefined, fallback: string): string {
 function userInitials(u: TaskUser | null | undefined): string {
   if (!u) return '?';
   return `${u.firstName?.[0] ?? ''}${u.lastName?.[0] ?? ''}`.toUpperCase() || u.email[0]?.toUpperCase() || '?';
+}
+
+function TeamAssignment({
+  taskId,
+  link,
+  onSaved,
+}: {
+  taskId: string;
+  link: TaskTeamLink;
+  onSaved: (task: TaskDetail) => void;
+}) {
+  const { t } = useTranslation();
+  const [picked, setPicked] = useState<string[]>(link.members.map((member) => member.id));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save(scope: 'ALL' | 'PICKED') {
+    setBusy(true);
+    setErr(null);
+    const res = await apiJson<TaskDetail>(`/tasks/${taskId}/teams/${link.teamId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ scope, userIds: scope === 'PICKED' ? picked : undefined }),
+    });
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setErr(t('common.loadError', { status: res.status }));
+      return;
+    }
+    onSaved(res.data);
+  }
+
+  const label =
+    link.scope === 'ALL'
+      ? t('taskDetail.wholeTeam')
+      : link.members.map((member) => userName(member, '')).join(', ');
+
+  return (
+    <div className="space-y-2 rounded-lg bg-surface-container-low p-3">
+      <p className="text-xs font-bold text-on-surface">{link.team.name}</p>
+      <p className="text-xs text-on-surface-variant">{label}</p>
+      {link.canDistribute ? (
+        <div className="space-y-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void save('ALL')}
+            className="text-xs font-bold text-primary disabled:opacity-40"
+          >
+            {t('taskDetail.keepWholeTeam')}
+          </button>
+          {link.operators.map((op) => (
+            <label key={op.id} className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={picked.includes(op.id)}
+                onChange={() =>
+                  setPicked((cur) =>
+                    cur.includes(op.id) ? cur.filter((id) => id !== op.id) : [...cur, op.id],
+                  )
+                }
+              />
+              {userName(op, '')}
+            </label>
+          ))}
+          <button
+            type="button"
+            disabled={busy || !picked.length}
+            onClick={() => void save('PICKED')}
+            className="text-xs font-bold text-primary disabled:opacity-40"
+          >
+            {t('taskDetail.saveOperators')}
+          </button>
+          {err ? <p className="text-xs text-error">{err}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function isImageAttachment(a: TaskAttachment): boolean {
@@ -493,6 +580,17 @@ export function TaskDetailPage() {
                   <div className="flex items-center gap-2">
                     <Avatar initials={userInitials(task.assignee)} className="h-6 w-6 text-[10px]" />
                     <span className="text-xs font-bold text-on-surface">{userName(task.assignee, '')}</span>
+                  </div>
+                ) : task.teams?.length ? (
+                  <div className="space-y-2">
+                    {task.teams.map((link) => (
+                      <TeamAssignment
+                        key={link.teamId}
+                        taskId={task.id}
+                        link={link}
+                        onSaved={setTask}
+                      />
+                    ))}
                   </div>
                 ) : (
                   <span className="flex items-center gap-1.5 text-xs font-bold text-on-surface-variant">

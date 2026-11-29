@@ -48,6 +48,7 @@ class AppShell extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final canReports = canReadReports();
     final hasAssetsAccess = canReadAssets();
+    final canSettings = canWriteOrganization();
 
     void go(String path) => context.go(path);
 
@@ -100,11 +101,12 @@ class AppShell extends StatelessWidget {
         selectedIcon: const Icon(Icons.person),
         label: Text(l10n.navProfile),
       ),
-      NavigationRailDestination(
-        icon: const Icon(Icons.settings_outlined),
-        selectedIcon: const Icon(Icons.settings),
-        label: Text(l10n.navRailSettings),
-      ),
+      if (canSettings)
+        NavigationRailDestination(
+          icon: const Icon(Icons.settings_outlined),
+          selectedIcon: const Icon(Icons.settings),
+          label: Text(l10n.navRailSettings),
+        ),
     ];
 
     final railPaths = <String>[
@@ -115,7 +117,7 @@ class AppShell extends StatelessWidget {
       '/kanban',
       '/organization',
       '/profile',
-      '/settings',
+      if (canSettings) '/settings',
     ];
 
     var railSelected = 0;

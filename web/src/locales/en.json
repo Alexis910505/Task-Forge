@@ -16,7 +16,8 @@
     "settings": "Settings",
     "support": "Support",
     "logout": "Sign out",
-    "routines": "Routines"
+    "routines": "Routines",
+    "stats": "Statistics"
   },
   "login": {
     "title": "Welcome back",
@@ -26,7 +27,47 @@
     "signIn": "Sign in",
     "signingIn": "Signing in…",
     "emailPlaceholder": "you@company.com",
-    "passwordPlaceholder": "••••••••"
+    "passwordPlaceholder": "••••••••",
+    "totp": "Code",
+    "totpPlaceholder": "6 digits",
+    "newPassword": "New password",
+    "enrollHint": "Copy this key into your authenticator app and confirm the code.",
+    "confirmCode": "Confirm code",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
+  },
+  "stats": {
+    "title": "Application statistics",
+    "subtitle": "Usage figures. Company management is not available here.",
+    "users": "People",
+    "usersActive": "{{count}} active",
+    "tasks": "Tasks",
+    "tasksOpen": "Open",
+    "tasksDone": "Completed",
+    "tasksOverdue": "Overdue",
+    "projects": "Projects",
+    "teams": "Teams",
+    "departments": "Departments",
+    "assets": "Assets",
+    "activity": "Activity in 7 days",
+    "loadFailed": "The figures could not be loaded.",
+    "companyTitle": "Company",
+    "companyDesc": "Name, logo and icon. IT manages the rest of the company.",
+    "companyName": "Name",
+    "companyNameSaved": "Name saved.",
+    "companyNameFailed": "The name could not be saved.",
+    "itTitle": "IT account",
+    "itDesc": "They get a link, choose their password, and the account is ready.",
+    "itFirstName": "First name",
+    "itLastName": "Last name",
+    "itEmail": "Email",
+    "itPassword": "Password (at least 8 characters)",
+    "itCreate": "Create account",
+    "itSaving": "Creating…",
+    "itCreated": "Account created. They can sign in and manage the company.",
+    "itFailed": "The account could not be created. Check the email and use a password of at least 8 characters.",
+    "itActive": "Active",
+    "itInactive": "Inactive"
   },
   "boot": {
     "loadingSession": "Loading session…"
@@ -34,7 +75,7 @@
   "dashboard": {
     "title": "Operational overview",
     "subtitle": "Real-time status of your enterprise task forge.",
-    "subtitleLive": "Live data from your organization (API /dashboard/summary).",
+    "subtitleLive": "Live data from your organization.",
     "loadErrorPrefix": "Could not load the dashboard",
     "loadErrorRetry": "Press Retry to load again.",
     "loadErrorSuffix": "Check that the backend is running.",
@@ -73,7 +114,10 @@
     "viewAllActivity": "View all activity",
     "viewTask": "View task",
     "deptWorkloadTitle": "Team workload by department",
+    "teamWorkloadTitle": "Workload by team",
     "noDepartments": "Create departments to see workload by area.",
+    "noTeams": "You do not belong to any team.",
+    "teamMembers": "{{count}} people on the team",
     "efficiency": "Efficiency: {{value}}%",
     "loadCritical": "Critical capacity",
     "loadUnder": "Under capacity",
@@ -85,7 +129,11 @@
       "IN_PROGRESS": "In progress",
       "REVIEW": "Review",
       "COMPLETED": "Done"
-    }
+    },
+    "subtitleMine": "Your tasks and your activity.",
+    "subtitleTeam": "Your tasks and the tasks of people on your teams.",
+    "mineDataCaption": "Your tasks by status.",
+    "teamDataCaption": "Your tasks and your teams' tasks, by status."
   },
   "common": {
     "loading": "Loading…",
@@ -99,6 +147,7 @@
     "signOut": "Sign out",
     "userFallback": "User",
     "roleFallback": "Role",
+    "department": "Department",
     "dashboard": "Dashboard",
     "bold": "Bold",
     "italic": "Italic",
@@ -144,17 +193,47 @@
     "weeklyAnalyticsDesc": "Summary of fleet and asset performance.",
     "deploymentAlerts": "Deployment Alerts",
     "deploymentAlertsDesc": "Alerts for personnel deployment status changes.",
-    "ssoTitle": "Single Sign-On (SSO)",
-    "ssoDesc": "Enforce SAML or OAuth authentication for all workspace members.",
-    "configureSso": "Configure SSO",
-    "feature2fa": "2FA Mandatory",
-    "featureRotation": "90-Day Rotation",
-    "featureIp": "IP Whitelisting",
-    "securitySoon": "SSO and IP whitelisting will be available in a future release.",
-    "apiTitle": "API & Webhooks",
-    "apiDesc": "Generate keys to integrate TaskForge with your systems.",
-    "generateKey": "Generate API Key",
-    "apiSoon": "API key management coming soon.",
+    "emailHow": "Overdue high-priority tasks are checked every hour and the assignee is notified. The weekly summary goes out on Mondays from 8:00 in the company timezone to people who can view reports. Deployment alerts fire when someone is activated or deactivated, or joins or leaves a team. If mail is not configured on the server, the notice stays inside TaskForge.",
+    "ssoTitle": "Sign-in rules",
+    "ssoDesc": "Sign-in rules for the whole company. The super admin still signs in with a password.",
+    "requireMicrosoft": "Microsoft sign-in only",
+    "requireMicrosoftOn": "Passwords stop working. People use the Microsoft button.",
+    "requireMicrosoftOff": "No Microsoft account is connected yet.",
+    "microsoftConnectTitle": "Microsoft account",
+    "microsoftConnectDesc": "Paste the application id and the secret you created in Microsoft Entra. The “Sign in with Microsoft” button uses that account. Microsoft still checks each person's password.",
+    "microsoftRedirect": "Redirect URI",
+    "microsoftClientId": "Application id",
+    "microsoftTenant": "Directory id",
+    "microsoftSecret": "Client secret",
+    "microsoftSecretKeep": "Leave empty to keep the current secret",
+    "microsoftConnected": "The web app is connected to that Microsoft account.",
+    "microsoftDisconnected": "Not connected yet.",
+    "microsoftSave": "Connect",
+    "microsoftDisconnect": "Disconnect",
+    "feature2fa": "Authenticator code required",
+    "feature2faDesc": "On the next sign-in, each person adds a 6-digit code from an authenticator app.",
+    "featureRotation": "Password every 90 days",
+    "featureRotationDesc": "When a password is 90 days old, the next sign-in asks for a new one.",
+    "featureIp": "Allowed networks",
+    "featureIpDesc": "One IPv4 address or range per line. Empty means any network. Your current IP must be included.",
+    "myTotpTitle": "Your code",
+    "myTotpOff": "You can turn on a 6-digit code for your account. Copy the key into an authenticator app and confirm.",
+    "myTotpOn": "Your account already asks for the code when you sign in.",
+    "myTotpStart": "Generate key",
+    "myTotpConfirm": "Confirm",
+    "myTotpDisable": "Turn off",
+    "totpInvalid": "The code or the password is not valid",
+    "saved": "Saved",
+    "apiTitle": "API and webhooks",
+    "apiDesc": "The key acts as the person who creates it. It is shown only once.",
+    "generateKey": "Generate key",
+    "keyName": "Key name",
+    "revokeKey": "Revoke",
+    "webhooksTitle": "Webhooks",
+    "webhooksDesc": "A notice is sent when a high-priority task becomes overdue and when someone's deployment changes. The signature is in X-TaskForge-Signature.",
+    "addWebhook": "Add webhook",
+    "removeWebhook": "Remove",
+    "secretOnce": "Copy it now. It will not be shown again.",
     "language": "Language",
     "languageSectionDesc": "Choose English or Spanish. The choice is saved in this browser.",
     "save": "Save",
@@ -179,24 +258,17 @@
     "department": "Department",
     "locationLabel": "Operational location",
     "locationReadonlyHint": "Inferred from your tasks that include a location.",
-    "editPreviewSkills": "Skill areas",
-    "editPreviewSkillsHint": "Preview based on your department; not editable here.",
     "cancelEdit": "Cancel",
     "saveProfile": "Save changes",
     "saveFailed": "Could not save profile.",
     "tasksCompleted": "Tasks completed",
     "efficiencyRating": "Efficiency rating",
+    "noEfficiency": "No tasks",
     "avgResolution": "Avg. resolution",
     "trendUp": "+{{value}}% this month",
     "trendDown": "−{{value}}% this month",
     "resolutionStable": "Stable vs last month",
     "resolutionVariable": "Variable vs last month",
-    "skillsTitle": "Skills & credentials",
-    "noCredentials": "Complete more tasks to unlock credentials.",
-    "credIsoTitle": "ISO 9001 Lead Auditor",
-    "credIsoSub": "Based on completion volume",
-    "credSigmaTitle": "Six Sigma Green Belt",
-    "credSigmaSub": "Verified credential",
     "activeTasksTitle": "Active task assignments",
     "activeTasksTotal": "Total: {{count}}",
     "noActiveTasks": "You have no open assigned tasks.",
@@ -239,7 +311,9 @@
     "deleteProject": "Delete",
     "projectName": "Project name",
     "projectDescription": "Description (optional)",
-    "projectDepartment": "Department (optional)",
+    "projectDepartment": "Department",
+    "departmentRequired": "The project has to belong to a department.",
+    "projectDepartmentFixed": "Department",
     "createProject": "Create project",
     "saveProject": "Save",
     "saving": "Saving…",
@@ -376,7 +450,7 @@
   "assets": {
     "title": "Asset inventory",
     "subtitle": "Equipment and fleet linked to work orders.",
-    "subtitleLive": "Manage your organization inventory. Every role can register and edit assets.",
+    "subtitleLive": "Your organization’s asset inventory.",
     "empty": "No assets yet.",
     "categoryCol": "Category",
     "register": "Register asset",
@@ -492,7 +566,8 @@
     "hidePassword": "Hide password",
     "selectRole": "Role",
     "roleNames": {
-      "ADMIN": "Administrator",
+      "ADMIN": "Super Admin",
+      "IT": "IT",
       "DEPT_HEAD": "Department head",
       "SUPERVISOR": "Supervisor",
       "TEAM_LEAD": "Team lead",
@@ -541,7 +616,14 @@
     "roleDeleteConfirm": "Delete role “{{name}}”?",
     "roleDeleteFailed": "Could not delete role.",
     "permissionCol": "What they can do",
-    "permissionColHint": "Each row is an action in the app. The checkmark shows if the role has it.",
+    "permissionGroups": {
+      "projects": "Projects",
+      "boards": "Lists",
+      "tasks": "Tasks",
+      "inventory": "Inventory",
+      "other": "Other"
+    },
+    "permissionColHint": "Each row is an action. They are grouped by the section they change. The checkmark shows if the role has it.",
     "permissionEditHint": "Click a circle to enable or disable a permission for that role. Changes save immediately.",
     "permissionLabels": {
       "organizations_read": {
@@ -550,7 +632,7 @@
       },
       "organizations_write": {
         "label": "Manage company settings",
-        "hint": "Change general account settings"
+        "hint": "Without this, Settings stays hidden. With it, the role can change the name, time zone, logo and the rest of the company setup"
       },
       "users_read": {
         "label": "View users",
@@ -560,21 +642,45 @@
         "label": "Manage users",
         "hint": "Add, edit, or remove people"
       },
+      "users_assign_roles": {
+        "label": "Assign other roles",
+        "hint": "When creating a user, can choose roles below their own, not only the operator"
+      },
+      "users_manage_operators": {
+        "label": "Manage operators",
+        "hint": "Can create operator users and turn them on or off"
+      },
+      "roles_read_all": {
+        "label": "View all roles",
+        "hint": "Without this, they only see roles below their own. With it, they see every role except Super Admin: that account and that role are visible only to the Super Admin. They can never edit their own role or any role above them, only those below"
+      },
       "departments_read": {
         "label": "View departments",
-        "hint": "See company areas or departments"
+        "hint": "Without this, the Departments section stays hidden. Check it on a role if that role should see departments later"
       },
       "departments_write": {
         "label": "Manage departments",
-        "hint": "Create, rename, or delete departments"
+        "hint": "Edits their own department. They cannot create or delete departments or pick another one: projects, teams and people stay in theirs"
+      },
+      "departments_write_all": {
+        "label": "Manage every department",
+        "hint": "Create, delete and edit any department. Lets them choose the department of a project, a team or a person. Without it, they only manage their own"
       },
       "teams_read": {
         "label": "View teams",
-        "hint": "See work teams"
+        "hint": "Without this, the Teams section stays hidden. Without See all teams, they only see the teams they belong to"
+      },
+      "teams_read_department": {
+        "label": "See the teams in their department",
+        "hint": "Shows every team in their department. Without it they see the teams they belong to and the ones they create"
+      },
+      "teams_read_all": {
+        "label": "See all teams",
+        "hint": "Shows every team in the company. If it is off, the department permission applies"
       },
       "teams_write": {
         "label": "Manage teams",
-        "hint": "Create teams and change members"
+        "hint": "Create, edit, or delete teams and change their members. Check or uncheck it per company"
       },
       "projects_read": {
         "label": "View projects",
@@ -602,7 +708,7 @@
       },
       "tasks_assign": {
         "label": "Assign tasks",
-        "hint": "Choose who should do each task"
+        "hint": "Without this, the task stays with the person who creates it. With it, they can assign someone else or leave it for everyone"
       },
       "comments_write": {
         "label": "Comment on tasks",
@@ -626,7 +732,11 @@
       },
       "reports_read": {
         "label": "View reports",
-        "hint": "See statistics and reports"
+        "hint": "See statistics and reports for roles below theirs. Never their own role or roles above. Without “Company-wide report”, it only includes the teams they can see. Without this, the profile hides efficiency, average time, and skills"
+      },
+      "reports_read_all": {
+        "label": "Company-wide report",
+        "hint": "The report covers the whole company and is broken down by department. Without it, it only shows the teams they can see"
       },
       "reports_export": {
         "label": "Download reports",
@@ -634,23 +744,83 @@
       },
       "assets_read": {
         "label": "View inventory",
-        "hint": "Browse the asset inventory"
+        "hint": "Without this, the Inventory section stays hidden. With it, the role can browse assets but not change them"
       },
       "assets_write": {
         "label": "Manage inventory",
-        "hint": "Create, edit, and delete assets (all roles)"
+        "hint": "Create, edit, and delete assets, categories, and statuses. Check it on a role if that role should be able to change inventory later"
+      },
+      "tasks_read_team": {
+        "label": "See their teams' tasks",
+        "hint": "On the task list they see their own tasks and the tasks of people on their teams. They can belong to one or many teams"
+      },
+      "tasks_read_below": {
+        "label": "See tasks of roles below",
+        "hint": "On the task list they see their own tasks and tasks assigned to people in roles below theirs, on every team. They do not see tasks of their own role or of roles above"
+      },
+      "tasks_read_department": {
+        "label": "See their department's tasks",
+        "hint": "On the task list they see every task in their department: its projects, its people and its teams. They do not see other departments. If “See other people’s tasks” is checked, that wins and they see the whole company"
+      },
+      "tasks_read_all": {
+        "label": "See other people’s tasks",
+        "hint": "They see tasks across the company. If unchecked, their department applies, then roles below, then their teams, or only their own, open tasks and the ones they created"
+      },
+      "tasks_edit_all": {
+        "label": "Edit others’ tasks",
+        "hint": "Change title, description, date or priority of tasks they did not create"
+      },
+      "dashboard_read_team": {
+        "label": "See their teams' work",
+        "hint": "On Work they see their own tasks and the tasks of people on the teams they belong to, broken down by team. They can belong to one or many teams"
+      },
+      "dashboard_read_all": {
+        "label": "Organization-wide Work page",
+        "hint": "Shows Work for the whole company. If unchecked, team work applies, or only their own if that is unchecked too"
+      },
+      "activity_read_all": {
+        "label": "Organization-wide activity",
+        "hint": "Without it they only see activity on their own tasks"
       }
     },
     "expansionTitle": "Growing the team?",
     "expansionBody": "Invite users one at a time from the add-user form.",
     "expansionCta": "Add user",
     "moveDeptTitle": "Move to department",
-    "moveDeptSubmit": "Apply"
+    "moveDeptSubmit": "Apply",
+    "invitation": {
+      "howTitle": "How they will sign in",
+      "optionInvite": "Send an invitation (recommended)",
+      "optionInviteHint": "They get a link and sign in with Microsoft or create a password.",
+      "optionPassword": "Set a password now",
+      "optionPasswordHint": "You give them the password.",
+      "resultTitle": "Invitation ready",
+      "resultSent": "The link was emailed to {{email}}. You can also copy it or send it by WhatsApp.",
+      "resultMailFailed": "The email to {{email}} could not be sent. Copy the link and send it to them.",
+      "resultNoMail": "Email sending is not set up. Copy this link and send it to {{email}} (by email or WhatsApp).",
+      "link": "Invitation link",
+      "copy": "Copy",
+      "copied": "Copied",
+      "shareWhatsapp": "Send by WhatsApp",
+      "whatsappText": "Hi, here is your link to sign in to Task Forge: {{url}}",
+      "validity": "The link is valid for 7 days and can be used once.",
+      "close": "Close",
+      "resend": "Send invitation again",
+      "resendFailed": "Could not create the invitation.",
+      "pendingBadge": "Invitation pending",
+      "expiredBadge": "Invitation expired",
+      "microsoftBadge": "Microsoft"
+    },
+    "inheritedFrom": "Inherited from {{role}} (chain of command). Remove it from that role to remove it here.",
+    "permissionChainHint": "Chain of command: each role has its own permissions plus those of the roles below it (Worker → Team lead → Supervisor → Department head). Inherited ones show a lock."
   },
   "reports": {
     "title": "Reports",
     "performanceTitle": "Operational performance",
     "performanceSubtitle": "Enterprise-wide productivity and efficiency audit for the selected period.",
+    "performanceSubtitleTeams": "Report of every team you can see, for the selected period.",
+    "allTeams": "All teams",
+    "teamFilter": "Team",
     "exportReport": "Export report",
     "preset": {
       "7d": "7 days",
@@ -663,21 +833,27 @@
     "productivityTitle": "Productivity metrics",
     "productivitySubtitle": "Task output over time",
     "legendCurrent": "Current",
-    "legendTarget": "Target",
+    "legendTarget": "Assigned",
     "noDeptData": "No department breakdown yet.",
+    "noTeamData": "There are no teams for this report yet.",
     "noUserData": "No per-user performance in this period.",
     "slaTitle": "SLA compliance",
     "slaSubtitle": "Completed vs delayed",
     "successSuffix": "success",
+    "noSla": "No tasks",
     "done": "Done",
     "late": "Late",
     "tasksByDept": "Tasks by dept",
+    "tasksByTeam": "Tasks by team",
     "volumeDist": "Volume distribution",
     "volumeHint": "Volume by board project department",
     "techPerf": "Technician performance",
     "techPerfSubtitle": "Top 5 lead performers",
+    "workersTitle": "Workers",
+    "workersSubtitle": "People on the teams, in roles below",
     "technician": "Technician",
     "department": "Department",
+    "team": "Team",
     "tasks": "Tasks",
     "avgTime": "Avg time",
     "slaCol": "SLA"
@@ -685,7 +861,8 @@
   "activity": {
     "title": "Activity",
     "subtitle": "Last 50 updates across your organization",
-    "backToDashboard": "Back to dashboard"
+    "backToDashboard": "Back to dashboard",
+    "subtitleMine": "Latest updates on your tasks"
   },
   "notifications": {
     "title": "Notifications",
@@ -735,6 +912,10 @@
     "teamPh": "North Sector A",
     "assignee": "Assigned user",
     "assigneePh": "Search users…",
+    "assigneeSelf": "Me",
+    "assigneeOwnHint": "Without the Assign tasks permission, the task stays assigned to you.",
+    "assigneeTeamHint": "Only people on the teams you belong to.",
+    "assigneeDepartmentHint": "Only people in your department.",
     "dueDate": "Due date",
     "dueDatePast": "Due date cannot be before today.",
     "location": "Location",
@@ -784,6 +965,7 @@
     "draftRestored": "A saved draft was restored.",
     "deptNone": "No department",
     "teamNone": "No team",
+    "teamMultiHint": "Checking one or more teams assigns the task to the whole team. The team lead can keep it that way or pass it to one or more operators. Choosing a team lead does the same for every team they belong to.",
     "suggestedEmpty": "No suggested users for this selection.",
     "fmtBold": "Bold",
     "fmtItalic": "Italic",
@@ -815,7 +997,10 @@
       "WEEKLY": "When completed, an identical task is created in To do 1 week later.",
       "MONTHLY": "When completed, an identical task is created in To do 1 month later.",
       "YEARLY": "When completed, an identical task is created in To do 1 year later."
-    }
+    },
+    "deptOwnHint": "Your department. Tasks you create belong to your department.",
+    "teamOwnHint": "“No team” = individual task. You can also pick one of your teams.",
+    "teamOwnNone": "You are not in any team: the task will be individual."
   },
   "taskDetail": {
     "breadcrumbTasks": "Tasks",
@@ -834,6 +1019,9 @@
     "assignmentDetails": "Assignment details",
     "assignedTo": "Assigned to",
     "forEveryone": "For everyone",
+    "wholeTeam": "Whole team",
+    "keepWholeTeam": "Keep it for the whole team",
+    "saveOperators": "Pass it to the selected operators",
     "dueDate": "Due date",
     "noDueDate": "No due date",
     "project": "Project",
@@ -906,7 +1094,7 @@
   },
   "routines": {
     "title": "Routines",
-    "subtitle": "Step lists that repeat on certain days. Check them off each day to build your streak and track compliance.",
+    "subtitle": "Your step lists. Only you can see them, whatever your role.",
     "new": "New routine",
     "today": "Today",
     "todaySummary": "{{done}} of {{total}} routines complete · {{steps}}/{{stepsTotal}} steps",
@@ -1001,5 +1189,37 @@
       "history": "4 weeks",
       "legend": "Green: completed · light green: partly done · red: missed · grey: not due."
     }
+  },
+  "sso": {
+    "signInMicrosoft": "Sign in with Microsoft",
+    "microsoftHint": "Use the same account and password as your work computer.",
+    "signingIn": "Signing in…",
+    "errors": {
+      "cancelled": "Microsoft sign-in was cancelled.",
+      "session": "The session expired. Click “Sign in with Microsoft” again.",
+      "not_registered": "Your Microsoft account is not set up in Task Forge. Ask your manager to add you.",
+      "invite_mismatch": "You signed in with a different Microsoft account. Use the one the invitation was sent to.",
+      "invite_invalid": "The invitation is no longer valid. Ask for a new one.",
+      "other_account": "This user is already linked to a different Microsoft account.",
+      "tenant": "That Microsoft account does not belong to the company.",
+      "failed": "Could not sign in with Microsoft. Please try again."
+    },
+    "or": "or"
+  },
+  "invite": {
+    "hello": "Hi, {{name}}",
+    "subtitle": "You were invited to use Task Forge at {{org}}.",
+    "microsoftStep": "Click the button and sign in with your work account:",
+    "microsoftHint": "It is the same account and password as your computer. If you are already signed in, you may not need to type anything.",
+    "usePassword": "I don’t use Microsoft: create a password instead",
+    "passwordStep": "Create a password to sign in to Task Forge.",
+    "password": "Password (at least 8 characters)",
+    "passwordRepeat": "Repeat the password",
+    "activate": "Activate my account",
+    "passwordShort": "The password must be at least 8 characters.",
+    "passwordMismatch": "The passwords do not match.",
+    "activateFailed": "Could not activate the account. Please try again.",
+    "invalid": "This invitation link is not valid or was already used.",
+    "expired": "This link expired. Ask your manager for a new one."
   }
 }

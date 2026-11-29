@@ -1,11 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import {
-  assertCanCreateDepartment,
-  assertCanManageDepartment,
-  departmentListWhere,
-  resolveAccessScope,
-} from '../../core/security/access-scope';
+import { departmentListWhere, resolveAccessScope } from '../../core/security/access-scope';
+import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 
@@ -127,8 +123,8 @@ export class DepartmentsService {
 
       const manager =
         dept.users.find((u) => u.role.name === 'DEPT_HEAD') ??
-        dept.users.find((u) => u.role.name === 'ADMIN') ??
-        dept.users[0] ??
+        (user.role === 'ADMIN' ? dept.users.find((u) => u.role.name === 'ADMIN') : undefined) ??
+        dept.users.find((u) => u.role.name !== 'ADMIN') ??
         null;
 
       return {
@@ -152,8 +148,9 @@ export class DepartmentsService {
   }
 
   async create(user: RequestUser, dto: CreateDepartmentDto) {
-    const scope = await this.scope(user);
-    assertCanCreateDepartment(scope);
+    if (!userCan(user, 'departments:write_all')) {
+      throw new ForbiddenException('Solo puedes gestionar tu departamento');
+    }
     const name = dto.name.trim();
     const description = dto.description?.trim() || null;
     return this.prisma.department.create({
@@ -162,9 +159,8 @@ export class DepartmentsService {
   }
 
   async update(user: RequestUser, id: string, dto: Partial<CreateDepartmentDto>) {
-    const scope = await this.scope(user);
     await this.ensure(user.organizationId, id);
-    assertCanManageDepartment(scope, id);
+    this.assertOwnDepartment(user, id);
     const data: { name?: string; description?: string | null } = {};
     if (dto.name !== undefined) {
       data.name = dto.name.trim();
@@ -176,13 +172,16 @@ export class DepartmentsService {
   }
 
   async remove(user: RequestUser, id: string) {
-    const scope = await this.scope(user);
-    if (scope.role !== 'ADMIN' && !scope.unrestricted) {
-      throw new ForbiddenException('Solo un administrador puede eliminar departamentos');
-    }
     await this.ensure(user.organizationId, id);
     await this.prisma.department.delete({ where: { id } });
     return { deleted: true };
+  }
+
+  private assertOwnDepartment(user: RequestUser, id: string) {
+    if (userCan(user, 'departments:write_all')) return;
+    if (id !== user.departmentId) {
+      throw new ForbiddenException('Solo puedes gestionar tu departamento');
+    }
   }
 
   private async ensure(organizationId: string, id: string) {

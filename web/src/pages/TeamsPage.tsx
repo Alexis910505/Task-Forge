@@ -53,6 +53,7 @@ type UserOption = {
   lastName: string;
   email: string;
   role: { name: string };
+  department?: { id: string; name: string } | null;
 };
 
 type ViewMode = 'grid' | 'list';
@@ -75,8 +76,8 @@ export function TeamsPage() {
   const { user } = useAuth();
   const canWrite = userHasPermission(user, 'teams:write');
   const canListUsers = userHasPermission(user, 'users:read');
-  const canCreateTeam =
-    canWrite && (user?.role?.name === 'ADMIN' || user?.role?.name === 'DEPT_HEAD');
+  const canCreateTeam = canWrite;
+  const canMoveTeamDepartment = userHasPermission(user, 'departments:write_all');
 
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [departments, setDepartments] = useState<DeptOption[]>([]);
@@ -179,7 +180,7 @@ export function TeamsPage() {
       method: 'POST',
       body: JSON.stringify({
         name,
-        departmentId: createDeptId || undefined,
+        ...(canMoveTeamDepartment && createDeptId ? { departmentId: createDeptId } : {}),
       }),
     });
     setSubmitting(false);
@@ -205,14 +206,27 @@ export function TeamsPage() {
       method: 'PATCH',
       body: JSON.stringify({
         name,
-        departmentId: editDeptId || null,
+        ...(canMoveTeamDepartment ? { departmentId: editDeptId || null } : {}),
       }),
     });
-    setSubmitting(false);
     if (!res.ok) {
+      setSubmitting(false);
       setFormError(await parseApiError(res, t('teams.updateFailed')));
       return;
     }
+    if (addUserId) {
+      const addRes = await apiFetch(`/teams/${detailTeam.id}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: addUserId }),
+      });
+      if (!addRes.ok) {
+        setSubmitting(false);
+        setFormError(await parseApiError(addRes, t('teams.addMemberFailed')));
+        await load();
+        return;
+      }
+    }
+    setSubmitting(false);
     await load();
     closeDetail();
   }
@@ -269,7 +283,12 @@ export function TeamsPage() {
   const availableToAdd = useMemo(() => {
     if (!detailTeam) return [];
     const inTeam = new Set(detailTeam.members.map((m) => m.user.id));
-    return allUsers.filter((u) => !inTeam.has(u.id));
+    const departmentId = detailTeam.department?.id;
+    return allUsers.filter((u) => {
+      if (inTeam.has(u.id)) return false;
+      if (departmentId && u.department?.id !== departmentId) return false;
+      return true;
+    });
   }, [detailTeam, allUsers]);
 
   return (
@@ -453,23 +472,25 @@ export function TeamsPage() {
                 minLength={2}
               />
             </label>
-            <label className="block">
-              <span className="text-xs font-bold uppercase text-on-surface-variant">
-                {t('teams.departmentLabel')}
-              </span>
-              <select
-                value={createDeptId}
-                onChange={(e) => setCreateDeptId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="">{t('teams.noDepartment')}</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {canMoveTeamDepartment ? (
+              <label className="block">
+                <span className="text-xs font-bold uppercase text-on-surface-variant">
+                  {t('teams.departmentLabel')}
+                </span>
+                <select
+                  value={createDeptId}
+                  onChange={(e) => setCreateDeptId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="">{t('teams.noDepartment')}</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <ModalActions
               cancelLabel={t('teams.cancel')}
               onCancel={closeCreate}
@@ -498,24 +519,26 @@ export function TeamsPage() {
                   className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none read-only:opacity-80 focus:ring-2 focus:ring-primary"
                 />
               </label>
-              <label className="block">
-                <span className="text-xs font-bold uppercase text-on-surface-variant">
-                  {t('teams.departmentLabel')}
-                </span>
-                <select
-                  value={editDeptId}
-                  onChange={(e) => setEditDeptId(e.target.value)}
-                  disabled={!canWrite}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none disabled:opacity-60 focus:ring-2 focus:ring-primary"
-                >
-                  <option value="">{t('teams.noDepartment')}</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {canMoveTeamDepartment ? (
+                <label className="block">
+                  <span className="text-xs font-bold uppercase text-on-surface-variant">
+                    {t('teams.departmentLabel')}
+                  </span>
+                  <select
+                    value={editDeptId}
+                    onChange={(e) => setEditDeptId(e.target.value)}
+                    disabled={!canWrite}
+                    className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none disabled:opacity-60 focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="">{t('teams.noDepartment')}</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap gap-4 rounded-lg bg-surface-container-low p-4 text-sm">
@@ -612,14 +635,16 @@ export function TeamsPage() {
                   >
                     {submitting ? t('teams.saving') : t('teams.saveChanges')}
                   </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void deleteTeam()}
-                    className="rounded-lg border border-error px-4 py-2.5 text-xs font-bold uppercase text-error disabled:opacity-50"
-                  >
-                    {t('teams.deleteTeam')}
-                  </button>
+                  {canCreateTeam ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void deleteTeam()}
+                      className="rounded-lg border border-error px-4 py-2.5 text-xs font-bold uppercase text-error disabled:opacity-50"
+                    >
+                      {t('teams.deleteTeam')}
+                    </button>
+                  ) : null}
                 </>
               ) : null}
               <button

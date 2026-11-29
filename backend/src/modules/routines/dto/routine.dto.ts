@@ -47,8 +47,9 @@ export class CreateRoutineDto {
   description?: string;
 
   @ApiPropertyOptional({
-    description: 'true = solo para mí; false = compartida (requiere permiso tasks:assign)',
+    description: 'Se ignora: toda rutina es personal y solo la ve quien la crea.',
     default: true,
+    deprecated: true,
   })
   @IsOptional()
   @IsBoolean()

@@ -7,12 +7,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { apiFetch, apiJson } from '@/lib/api';
 import { formatDueDateLabel, isDueDateOverdue } from '@/lib/dueDates';
 import { taskPriorityPillClass, taskStatusChartColor } from '@/lib/taskStatusColors';
-import {
-  canCreateTasks,
-  canManageProjects,
-  getStoredProjectId,
-  setStoredProjectId,
-} from '@/lib/projectAccess';
+import { canCreateTasks, getStoredProjectId, setStoredProjectId } from '@/lib/projectAccess';
+import { userHasPermission } from '@/lib/rolePermissions';
 
 type ProjectRow = {
   id: string;
@@ -30,6 +26,11 @@ type BoardTask = {
   dueDate?: string | null;
   description?: string | null;
   assignee?: { firstName: string; lastName: string; email: string } | null;
+  teams?: {
+    scope: string;
+    team: { name: string };
+    members: { user: { firstName: string; lastName: string } }[];
+  }[];
   taskAssets?: { asset: { name: string } }[];
   comments?: { id: string }[];
   attachments?: { id: string }[];
@@ -75,7 +76,9 @@ async function parseApiError(res: Response, fallback: string): Promise<string> {
 export function KanbanPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const canWriteProjects = canManageProjects(user?.role?.name);
+  const canWriteProjects = userHasPermission(user, 'projects:write');
+  /** Solo el super admin elige departamento. El resto se queda en el suyo. El jefe de departamento se revisa aparte. */
+  const canChooseDepartment = userHasPermission(user, 'departments:write_all');
   const canAddTask = canCreateTasks(user?.role?.name);
   const canDragTasks = canAddTask;
 
@@ -106,7 +109,9 @@ export function KanbanPage() {
     setError(null);
     const [pRes, dRes] = await Promise.all([
       apiJson<ProjectRow[]>('/projects'),
-      canWriteProjects ? apiJson<DeptRow[]>('/departments') : Promise.resolve({ ok: true, data: [] as DeptRow[] }),
+      canWriteProjects && canChooseDepartment
+        ? apiJson<DeptRow[]>('/departments')
+        : Promise.resolve({ ok: true, data: [] as DeptRow[] }),
     ]);
     setLoadingProjects(false);
     if (!pRes.ok) {
@@ -127,7 +132,7 @@ export function KanbanPage() {
     if (nextId) {
       setStoredProjectId(nextId);
     }
-  }, [t, canWriteProjects]);
+  }, [t, canWriteProjects, canChooseDepartment]);
 
   const loadBoard = useCallback(
     async (projectId: string) => {
@@ -173,7 +178,10 @@ export function KanbanPage() {
     setFormError(null);
     setProjectName('');
     setProjectDescription('');
-    setProjectDepartmentId('');
+    const ownDepartmentId = user?.department?.id ?? '';
+    const adminDepartmentId =
+      departments.find((d) => d.id === ownDepartmentId)?.id ?? departments[0]?.id ?? '';
+    setProjectDepartmentId(canChooseDepartment ? adminDepartmentId : ownDepartmentId);
     setShowCreate(true);
   }
 
@@ -197,13 +205,17 @@ export function KanbanPage() {
     setFormError(null);
     const name = projectName.trim();
     if (!name) return;
+    if (!projectDepartmentId) {
+      setFormError(t('kanban.departmentRequired'));
+      return;
+    }
     setSubmitting(true);
     const res = await apiFetch('/projects', {
       method: 'POST',
       body: JSON.stringify({
         name,
         description: projectDescription.trim() || undefined,
-        departmentId: projectDepartmentId || undefined,
+        departmentId: projectDepartmentId,
       }),
     });
     setSubmitting(false);
@@ -427,6 +439,7 @@ export function KanbanPage() {
           projectDescription={projectDescription}
           projectDepartmentId={projectDepartmentId}
           departments={departments}
+          canChooseDepartment={canChooseDepartment}
           formError={formError}
           submitting={submitting}
           onClose={closeModals}
@@ -446,6 +459,7 @@ function ProjectModal({
   projectDescription,
   projectDepartmentId,
   departments,
+  canChooseDepartment,
   formError,
   submitting,
   onClose,
@@ -459,6 +473,7 @@ function ProjectModal({
   projectDescription: string;
   projectDepartmentId: string;
   departments: DeptRow[];
+  canChooseDepartment: boolean;
   formError: string | null;
   submitting: boolean;
   onClose: () => void;
@@ -510,17 +525,17 @@ function ProjectModal({
               className="w-full rounded-lg border border-outline-variant bg-surface p-3 text-sm outline-none ring-primary focus:ring-2"
             />
           </div>
-          {!isEdit && departments.length > 0 ? (
+          {!isEdit && canChooseDepartment && departments.length > 0 ? (
             <div>
               <label className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
                 {t('kanban.projectDepartment')}
               </label>
               <select
+                required
                 value={projectDepartmentId}
                 onChange={(e) => onDepartmentChange(e.target.value)}
                 className="w-full rounded-lg border border-outline-variant bg-surface p-3 text-sm outline-none ring-primary focus:ring-2"
               >
-                <option value="">{t('users.deptNone')}</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -667,9 +682,24 @@ function KanbanCard({
   const commentCount = task.comments?.length ?? 0;
   const attachCount = task.attachments?.length ?? 0;
   const subtaskCount = task._count?.subtasks ?? 0;
-  const assigneeName = task.assignee
-    ? `${task.assignee.firstName} ${task.assignee.lastName}`.trim()
+  const teamLabel = task.teams?.length
+    ? task.teams
+        .map((link) => {
+          if (link.scope === 'PICKED' && link.members.length) {
+            const names = link.members
+              .map((member) => `${member.user.firstName} ${member.user.lastName}`.trim())
+              .join(', ');
+            return `${link.team.name}: ${names}`;
+          }
+          return `${link.team.name} (${t('taskDetail.wholeTeam')})`;
+        })
+        .join(' · ')
     : null;
+  const assigneeName = teamLabel
+    ? teamLabel
+    : task.assignee
+      ? `${task.assignee.firstName} ${task.assignee.lastName}`.trim()
+      : null;
   const assigneeInitials = task.assignee
     ? `${task.assignee.firstName?.[0] ?? ''}${task.assignee.lastName?.[0] ?? ''}`.toUpperCase() || '?'
     : '?';
@@ -765,7 +795,12 @@ function KanbanCard({
         </h4>
 
         <div className="col-span-2 flex min-w-0 items-center gap-2 border-t border-outline-variant/50 pt-2">
-          {assigneeName ? (
+          {teamLabel ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold text-on-surface">
+              <span className="material-symbols-outlined text-base">groups</span>
+              <span className="truncate">{teamLabel}</span>
+            </span>
+          ) : assigneeName ? (
             <>
               <Avatar initials={assigneeInitials} className="h-7 w-7 shrink-0 text-[10px]" />
               <span className="min-w-0 truncate text-xs font-medium text-on-surface">{assigneeName}</span>

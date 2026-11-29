@@ -9,6 +9,7 @@ import '../../../core/i18n/locale_controller.dart';
 import '../../../core/layout/app_mobile_top_bar.dart';
 import '../../../core/network/api_urls.dart';
 import '../../../core/network/dio_provider.dart';
+import '../../../core/security/role_permissions.dart';
 import '../../../core/security/user_permissions_provider.dart';
 import '../../../core/settings/org_settings.dart';
 import '../../auth/application/auth_repository.dart';
@@ -220,6 +221,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final l10n = AppLocalizations.of(context)!;
     final profile = Get.find<AuthController>().currentSession?.profile;
     final canWrite = canWriteOrganization();
+    final activeTab = _tab;
     final locale = Get.find<LocaleController>().locale.value;
     final tzOptions = timezoneOptionsIncluding(_timezone);
 
@@ -283,15 +285,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     _TabChip(
                       label: l10n.settingsTabWorkspace,
                       icon: Icons.business_outlined,
-                      selected: _tab == _SettingsTab.workspace,
-                      onTap:
-                          () => setState(() => _tab = _SettingsTab.workspace),
+                      selected: activeTab == _SettingsTab.workspace,
+                      onTap: () => setState(() => _tab = _SettingsTab.workspace),
                     ),
                     const SizedBox(width: 8),
                     _TabChip(
                       label: l10n.settingsTabNotifications,
                       icon: Icons.notifications_active_outlined,
-                      selected: _tab == _SettingsTab.notifications,
+                      selected: activeTab == _SettingsTab.notifications,
                       onTap:
                           () =>
                               setState(() => _tab = _SettingsTab.notifications),
@@ -300,24 +301,25 @@ class _SettingsPageState extends State<SettingsPage> {
                     _TabChip(
                       label: l10n.settingsTabSecurity,
                       icon: Icons.security_outlined,
-                      selected: _tab == _SettingsTab.security,
+                      selected: activeTab == _SettingsTab.security,
                       onTap: () => setState(() => _tab = _SettingsTab.security),
                     ),
                     const SizedBox(width: 8),
                     _TabChip(
                       label: l10n.settingsTabApi,
                       icon: Icons.integration_instructions_outlined,
-                      selected: _tab == _SettingsTab.api,
+                      selected: activeTab == _SettingsTab.api,
                       onTap: () => setState(() => _tab = _SettingsTab.api),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 20),
-              switch (_tab) {
+              switch (activeTab) {
                 _SettingsTab.workspace => _WorkspaceTab(
                   l10n: l10n,
                   canWrite: canWrite,
+                  isSuperAdmin: true,
                   editing: _editingGeneral,
                   saving: _saving,
                   uploading: _uploading,
@@ -416,6 +418,7 @@ class _WorkspaceTab extends StatelessWidget {
   const _WorkspaceTab({
     required this.l10n,
     required this.canWrite,
+    required this.isSuperAdmin,
     required this.editing,
     required this.saving,
     required this.uploading,
@@ -438,6 +441,7 @@ class _WorkspaceTab extends StatelessWidget {
 
   final AppLocalizations l10n;
   final bool canWrite;
+  final bool isSuperAdmin;
   final bool editing;
   final bool saving;
   final bool uploading;
@@ -461,30 +465,34 @@ class _WorkspaceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        _GeneralInfoCard(
-          l10n: l10n,
-          canWrite: canWrite,
-          editing: editing,
-          saving: saving,
-          nameCtrl: nameCtrl,
-          timezone: timezone,
-          tzOptions: tzOptions,
-          slug: slug,
-          onTimezone: onTimezone,
-          onStartEdit: onStartEdit,
-          onCancelEdit: onCancelEdit,
-          onSave: onSave,
-        ),
-        const SizedBox(height: 16),
-        _LogoCard(
-          l10n: l10n,
-          canWrite: canWrite,
-          uploading: uploading,
-          logoUrl: logoUrl,
-          onUploadLogo: onUploadLogo,
-          onUploadIcon: onUploadIcon,
-        ),
-        const SizedBox(height: 16),
+        if (isSuperAdmin) ...[
+          _GeneralInfoCard(
+            l10n: l10n,
+            canWrite: canWrite,
+            editing: editing,
+            saving: saving,
+            nameCtrl: nameCtrl,
+            timezone: timezone,
+            tzOptions: tzOptions,
+            slug: slug,
+            onTimezone: onTimezone,
+            onStartEdit: onStartEdit,
+            onCancelEdit: onCancelEdit,
+            onSave: onSave,
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (isSuperAdmin) ...[
+          _LogoCard(
+            l10n: l10n,
+            canWrite: canWrite,
+            uploading: uploading,
+            logoUrl: logoUrl,
+            onUploadLogo: onUploadLogo,
+            onUploadIcon: onUploadIcon,
+          ),
+          const SizedBox(height: 16),
+        ],
         _EmailPrefsCard(
           l10n: l10n,
           canWrite: canWrite,

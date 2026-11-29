@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/AuthContext';
-import { LanguageToggle } from '@/components/i18n/LanguageToggle';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { resolveUploadUrl } from '@/lib/api';
 import { apiFetch, apiJson } from '@/lib/api';
@@ -143,6 +142,7 @@ export function SettingsPage() {
     { id: 'security', icon: 'security', label: t('settings.tabSecurity') },
     { id: 'api', icon: 'integration_instructions', label: t('settings.tabApi') },
   ];
+  const activeTab: SettingsTab = tab;
 
   return (
     <div className="mx-auto max-w-container">
@@ -178,8 +178,8 @@ export function SettingsPage() {
                 onClick={() => setTab(item.id)}
                 className={[
                   'flex items-center gap-3 whitespace-nowrap rounded-xl px-4 py-3 text-xs font-bold uppercase tracking-wide transition-colors',
-                  tab === item.id
-                    ? 'bg-primary-container text-on-primary-container'
+                  activeTab === item.id
+                    ? 'bg-primary-container text-on-primary'
                     : 'text-on-surface-variant hover:bg-surface-container-high',
                 ].join(' ')}
               >
@@ -190,7 +190,7 @@ export function SettingsPage() {
           </nav>
 
           <div className="min-w-0 flex-1">
-            {tab === 'workspace' ? (
+            {activeTab === 'workspace' ? (
               <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
                 <WorkspaceGeneralCard
                   t={t}
@@ -219,42 +219,23 @@ export function SettingsPage() {
                   onUploaded={() => void load()}
                   onError={setSaveError}
                 />
-                <EmailPreferencesCard
-                  t={t}
-                  canWrite={canWrite}
-                  saving={saving}
-                  emailPrefs={emailPrefs}
-                  onToggle={(k, v) => void updateEmailPref(k, v)}
-                />
-                <div className="md:col-span-12">
-                  <SecurityPanel t={t} canWrite={canWrite} />
-                </div>
               </div>
             ) : null}
 
-            {tab === 'notifications' ? (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-                <div className="md:col-span-8">
-                  <EmailPreferencesCard
-                    t={t}
-                    canWrite={canWrite}
-                    saving={saving}
-                    emailPrefs={emailPrefs}
-                    onToggle={(k, v) => void updateEmailPref(k, v)}
-                  />
-                </div>
-                <section className="md:col-span-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
-                  <h2 className="text-lg font-semibold text-on-surface">{t('settings.language')}</h2>
-                  <p className="mt-1 text-sm text-on-surface-variant">{t('settings.languageSectionDesc')}</p>
-                  <div className="mt-4">
-                    <LanguageToggle />
-                  </div>
-                </section>
-              </div>
+            {activeTab === 'notifications' ? (
+              <EmailPreferencesCard
+                t={t}
+                canWrite={canWrite}
+                saving={saving}
+                emailPrefs={emailPrefs}
+                onToggle={(k, v) => void updateEmailPref(k, v)}
+              />
             ) : null}
 
-            {tab === 'security' ? <SecurityPanel t={t} canWrite={canWrite} /> : null}
-            {tab === 'api' ? <ApiPanel t={t} /> : null}
+            {activeTab === 'security' ? (
+              <SecurityPanel t={t} canWrite={canWrite} settings={org?.settings} onSaved={() => void load()} />
+            ) : null}
+            {activeTab === 'api' ? <ApiPanel t={t} canWrite={canWrite} /> : null}
           </div>
         </div>
       ) : null}
@@ -544,78 +525,491 @@ function EmailPreferencesCard({
         disabled={!canWrite || saving}
         onChange={(v) => onToggle('deploymentAlerts', v)}
       />
+      <p className="mt-4 text-xs text-on-surface-variant">{t('settings.emailHow')}</p>
       {!canWrite ? (
-        <p className="mt-4 text-xs text-on-surface-variant">{t('settings.readOnlyHint')}</p>
+        <p className="mt-2 text-xs text-on-surface-variant">{t('settings.readOnlyHint')}</p>
       ) : null}
     </section>
   );
 }
 
-function SecurityPanel({ t, canWrite }: { t: (key: string) => string; canWrite: boolean }) {
-  return (
-    <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <div className="rounded-lg bg-error-container p-3 text-on-error-container">
-          <span className="material-symbols-outlined">lock_person</span>
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold text-on-surface">{t('settings.ssoTitle')}</h2>
-          <p className="text-sm text-on-surface-variant">{t('settings.ssoDesc')}</p>
-        </div>
-        <button
-          type="button"
-          disabled={!canWrite}
-          className="rounded-lg bg-primary px-6 py-2 text-xs font-bold uppercase text-on-primary disabled:opacity-50"
-        >
-          {t('settings.configureSso')}
-        </button>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <FeatureChip icon="shield" label={t('settings.feature2fa')} />
-        <FeatureChip icon="history" label={t('settings.featureRotation')} />
-        <FeatureChip icon="vpn_key" label={t('settings.featureIp')} muted />
-      </div>
-      <p className="mt-4 text-xs text-on-surface-variant">{t('settings.securitySoon')}</p>
-    </section>
-  );
+type SecurityForm = {
+  requireMicrosoft: boolean;
+  requireTotp: boolean;
+  passwordRotation: boolean;
+  ipAllowlist: string;
+};
+
+function readSecurity(raw: unknown): SecurityForm {
+  const security =
+    raw && typeof raw === 'object' && 'security' in raw
+      ? (raw as { security?: Record<string, unknown> }).security
+      : undefined;
+  const list = Array.isArray(security?.ipAllowlist) ? security.ipAllowlist.filter((item) => typeof item === 'string') : [];
+  return {
+    requireMicrosoft: security?.requireMicrosoft === true,
+    requireTotp: security?.requireTotp === true,
+    passwordRotation: security?.passwordRotation === true,
+    ipAllowlist: list.join('\n'),
+  };
 }
 
-function ApiPanel({ t }: { t: (key: string) => string }) {
-  return (
-    <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
-      <h2 className="text-lg font-semibold text-on-surface">{t('settings.apiTitle')}</h2>
-      <p className="mt-1 text-sm text-on-surface-variant">{t('settings.apiDesc')}</p>
-      <button
-        type="button"
-        disabled
-        className="mt-6 rounded-lg border border-outline-variant px-6 py-2 text-xs font-bold uppercase text-on-surface-variant opacity-60"
-      >
-        {t('settings.generateKey')}
-      </button>
-      <p className="mt-3 text-xs text-on-surface-variant">{t('settings.apiSoon')}</p>
-    </section>
-  );
-}
-
-function FeatureChip({
-  icon,
-  label,
-  muted,
+function SecurityPanel({
+  t,
+  canWrite,
+  settings,
+  onSaved,
 }: {
-  icon: string;
-  label: string;
-  muted?: boolean;
+  t: (key: string) => string;
+  canWrite: boolean;
+  settings: unknown;
+  onSaved: () => void;
 }) {
+  const [form, setForm] = useState<SecurityForm>(() => readSecurity(settings));
+  const [microsoftConnected, setMicrosoftConnected] = useState(false);
+  const [redirectUri, setRedirectUri] = useState('');
+  const [msClientId, setMsClientId] = useState('');
+  const [msTenant, setMsTenant] = useState('common');
+  const [msSecret, setMsSecret] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [totp, setTotp] = useState<{ enabled: boolean; secret?: string; otpauthUrl?: string }>({ enabled: false });
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+
+  useEffect(() => {
+    setForm(readSecurity(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    const ms =
+      settings && typeof settings === 'object' && 'microsoft' in settings
+        ? (settings as { microsoft?: { clientId?: string; tenant?: string; connected?: boolean } }).microsoft
+        : undefined;
+    setMicrosoftConnected(Boolean(ms?.connected || ms?.clientId));
+    if (typeof ms?.clientId === 'string') setMsClientId(ms.clientId);
+    if (typeof ms?.tenant === 'string') setMsTenant(ms.tenant);
+  }, [settings]);
+
+  useEffect(() => {
+    void apiFetch('/auth/providers')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { redirectUri?: string; microsoft?: boolean } | null) => {
+        if (data?.redirectUri) setRedirectUri(data.redirectUri);
+        if (data?.microsoft) setMicrosoftConnected(true);
+      });
+    void apiFetch('/users/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { totpEnabled?: boolean } | null) => {
+        if (data) setTotp((current) => ({ ...current, enabled: Boolean(data.totpEnabled) }));
+      });
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        settings: {
+          security: {
+            requireMicrosoft: form.requireMicrosoft,
+            requireTotp: form.requireTotp,
+            passwordRotation: form.passwordRotation,
+            ipAllowlist: form.ipAllowlist.split(/[\s,]+/).filter(Boolean),
+          },
+        },
+      }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    setSaved(true);
+    onSaved();
+  }
+
+  async function startTotp() {
+    setError(null);
+    const res = await apiFetch('/auth/totp/start', { method: 'POST' });
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    const data = (await res.json()) as { secret: string; otpauthUrl: string };
+    setTotp({ enabled: false, secret: data.secret, otpauthUrl: data.otpauthUrl });
+  }
+
+  async function confirmOwnTotp() {
+    setError(null);
+    const res = await apiFetch('/auth/totp/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.totpInvalid')));
+      return;
+    }
+    setTotp({ enabled: true });
+    setCode('');
+  }
+
+  async function disableOwnTotp() {
+    setError(null);
+    const res = await apiFetch('/auth/totp/disable', {
+      method: 'POST',
+      body: JSON.stringify({ password, code }),
+    });
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.totpInvalid')));
+      return;
+    }
+    setTotp({ enabled: false });
+    setCode('');
+    setPassword('');
+  }
+
+  async function saveMicrosoft() {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        settings: {
+          microsoft: {
+            clientId: msClientId.trim(),
+            tenant: msTenant.trim() || 'common',
+            ...(msSecret.trim() ? { clientSecret: msSecret.trim() } : {}),
+          },
+        },
+      }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    setMsSecret('');
+    setSaved(true);
+    onSaved();
+  }
+
+  async function disconnectMicrosoft() {
+    setSaving(true);
+    setError(null);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { microsoft: { disconnect: true } } }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    setMicrosoftConnected(false);
+    setMsClientId('');
+    setMsTenant('common');
+    setMsSecret('');
+    onSaved();
+  }
+
   return (
-    <div
-      className={[
-        'flex items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-4',
-        muted ? 'opacity-50' : '',
-      ].join(' ')}
-    >
-      <span className="material-symbols-outlined text-primary">{icon}</span>
-      <span className="text-xs font-bold uppercase">{label}</span>
-    </div>
+    <section className="space-y-6">
+      <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('settings.microsoftConnectTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.microsoftConnectDesc')}</p>
+        <p className="mt-4 text-xs font-bold uppercase text-on-surface-variant">{t('settings.microsoftRedirect')}</p>
+        <p className="mt-1 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{redirectUri || '…'}</p>
+        <label className="mt-4 block text-sm">
+          <span className="font-medium text-on-surface">{t('settings.microsoftClientId')}</span>
+          <input
+            value={msClientId}
+            disabled={!canWrite || saving}
+            onChange={(ev) => setMsClientId(ev.target.value)}
+            className="mt-1 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:ring-2"
+            placeholder="00000000-0000-0000-0000-000000000000"
+          />
+        </label>
+        <label className="mt-4 block text-sm">
+          <span className="font-medium text-on-surface">{t('settings.microsoftTenant')}</span>
+          <input
+            value={msTenant}
+            disabled={!canWrite || saving}
+            onChange={(ev) => setMsTenant(ev.target.value)}
+            className="mt-1 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:ring-2"
+            placeholder="common"
+          />
+        </label>
+        <label className="mt-4 block text-sm">
+          <span className="font-medium text-on-surface">{t('settings.microsoftSecret')}</span>
+          <input
+            type="password"
+            value={msSecret}
+            disabled={!canWrite || saving}
+            onChange={(ev) => setMsSecret(ev.target.value)}
+            className="mt-1 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:ring-2"
+            placeholder={microsoftConnected ? t('settings.microsoftSecretKeep') : ''}
+            autoComplete="off"
+          />
+        </label>
+        <p className="mt-3 text-sm text-on-surface-variant">
+          {microsoftConnected ? t('settings.microsoftConnected') : t('settings.microsoftDisconnected')}
+        </p>
+        {canWrite ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveMicrosoft()}
+              className="rounded-lg bg-primary px-6 py-2 text-xs font-bold uppercase text-on-primary disabled:opacity-50"
+            >
+              {t('settings.microsoftSave')}
+            </button>
+            {microsoftConnected ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void disconnectMicrosoft()}
+                className="rounded-lg border border-outline-variant px-6 py-2 text-xs font-bold uppercase"
+              >
+                {t('settings.microsoftDisconnect')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('settings.ssoTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.ssoDesc')}</p>
+        <div className="mt-6 space-y-4">
+          <ToggleRow
+            label={t('settings.requireMicrosoft')}
+            description={microsoftConnected ? t('settings.requireMicrosoftOn') : t('settings.requireMicrosoftOff')}
+            checked={form.requireMicrosoft}
+            disabled={!canWrite || saving || !microsoftConnected}
+            onChange={(value) => setForm((current) => ({ ...current, requireMicrosoft: value }))}
+          />
+          <ToggleRow
+            label={t('settings.feature2fa')}
+            description={t('settings.feature2faDesc')}
+            checked={form.requireTotp}
+            disabled={!canWrite || saving}
+            onChange={(value) => setForm((current) => ({ ...current, requireTotp: value }))}
+          />
+          <ToggleRow
+            label={t('settings.featureRotation')}
+            description={t('settings.featureRotationDesc')}
+            checked={form.passwordRotation}
+            disabled={!canWrite || saving}
+            onChange={(value) => setForm((current) => ({ ...current, passwordRotation: value }))}
+          />
+          <label className="block text-sm">
+            <span className="font-medium text-on-surface">{t('settings.featureIp')}</span>
+            <p className="text-sm text-on-surface-variant">{t('settings.featureIpDesc')}</p>
+            <textarea
+              value={form.ipAllowlist}
+              disabled={!canWrite || saving}
+              onChange={(ev) => setForm((current) => ({ ...current, ipAllowlist: ev.target.value }))}
+              rows={3}
+              className="mt-2 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:ring-2"
+              placeholder="203.0.113.10"
+            />
+          </label>
+        </div>
+        {error ? <p className="mt-4 text-sm text-error">{error}</p> : null}
+        {saved ? <p className="mt-4 text-sm text-on-surface-variant">{t('settings.saved')}</p> : null}
+        {canWrite ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void save()}
+            className="mt-6 rounded-lg bg-primary px-6 py-2 text-xs font-bold uppercase text-on-primary disabled:opacity-50"
+          >
+            {saving ? t('settings.saving') : t('settings.save')}
+          </button>
+        ) : (
+          <p className="mt-4 text-xs text-on-surface-variant">{t('settings.readOnlyHint')}</p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('settings.myTotpTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">
+          {totp.enabled ? t('settings.myTotpOn') : t('settings.myTotpOff')}
+        </p>
+        {totp.secret ? (
+          <p className="mt-3 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{totp.secret}</p>
+        ) : null}
+        {!totp.enabled ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void startTotp()} className="rounded-lg border border-outline-variant px-4 py-2 text-xs font-bold uppercase">
+              {t('settings.myTotpStart')}
+            </button>
+            {totp.secret ? (
+              <>
+                <input
+                  value={code}
+                  onChange={(ev) => setCode(ev.target.value)}
+                  inputMode="numeric"
+                  className="w-32 rounded border border-outline-variant px-3 py-2 text-sm"
+                  placeholder="000000"
+                />
+                <button type="button" onClick={() => void confirmOwnTotp()} className="rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary">
+                  {t('settings.myTotpConfirm')}
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              value={password}
+              onChange={(ev) => setPassword(ev.target.value)}
+              className="rounded border border-outline-variant px-3 py-2 text-sm"
+              placeholder={t('login.password')}
+            />
+            <input
+              value={code}
+              onChange={(ev) => setCode(ev.target.value)}
+              inputMode="numeric"
+              className="w-32 rounded border border-outline-variant px-3 py-2 text-sm"
+              placeholder="000000"
+            />
+            <button type="button" onClick={() => void disableOwnTotp()} className="rounded-lg border border-outline-variant px-4 py-2 text-xs font-bold uppercase">
+              {t('settings.myTotpDisable')}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ApiPanel({ t, canWrite }: { t: (key: string) => string; canWrite: boolean }) {
+  const [keys, setKeys] = useState<{ id: string; name: string; prefix: string; createdAt: string }[]>([]);
+  const [hooks, setHooks] = useState<{ id: string; url: string; createdAt: string }[]>([]);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [secret, setSecret] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [keyRes, hookRes] = await Promise.all([apiFetch('/integrations/keys'), apiFetch('/integrations/webhooks')]);
+    if (keyRes.ok) setKeys(await keyRes.json());
+    if (hookRes.ok) setHooks(await hookRes.json());
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function createKey() {
+    setError(null);
+    setSecret(null);
+    const res = await apiFetch('/integrations/keys', { method: 'POST', body: JSON.stringify({ name }) });
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    const data = (await res.json()) as { token: string };
+    setSecret(data.token);
+    setName('');
+    await load();
+  }
+
+  async function createHook() {
+    setError(null);
+    setSecret(null);
+    const res = await apiFetch('/integrations/webhooks', { method: 'POST', body: JSON.stringify({ url }) });
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.saveFailed')));
+      return;
+    }
+    const data = (await res.json()) as { secret: string };
+    setSecret(data.secret);
+    setUrl('');
+    await load();
+  }
+
+  return (
+    <section className="space-y-6">
+      <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('settings.apiTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.apiDesc')}</p>
+        {canWrite ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <input
+              value={name}
+              onChange={(ev) => setName(ev.target.value)}
+              className="min-w-48 flex-1 rounded border border-outline-variant px-3 py-2 text-sm"
+              placeholder={t('settings.keyName')}
+            />
+            <button type="button" onClick={() => void createKey()} className="rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary">
+              {t('settings.generateKey')}
+            </button>
+          </div>
+        ) : null}
+        <ul className="mt-4 space-y-2 text-sm">
+          {keys.map((key) => (
+            <li key={key.id} className="flex items-center justify-between gap-3 border-t border-outline-variant/30 pt-2">
+              <span>
+                {key.name} <span className="font-mono text-on-surface-variant">{key.prefix}…</span>
+              </span>
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="text-xs font-bold uppercase text-error"
+                  onClick={() => void apiFetch(`/integrations/keys/${key.id}`, { method: 'DELETE' }).then(() => load())}
+                >
+                  {t('settings.revokeKey')}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('settings.webhooksTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.webhooksDesc')}</p>
+        {canWrite ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <input
+              value={url}
+              onChange={(ev) => setUrl(ev.target.value)}
+              className="min-w-48 flex-1 rounded border border-outline-variant px-3 py-2 text-sm"
+              placeholder="https://ejemplo.com/taskforge"
+            />
+            <button type="button" onClick={() => void createHook()} className="rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary">
+              {t('settings.addWebhook')}
+            </button>
+          </div>
+        ) : null}
+        <ul className="mt-4 space-y-2 text-sm">
+          {hooks.map((hook) => (
+            <li key={hook.id} className="flex items-center justify-between gap-3 border-t border-outline-variant/30 pt-2">
+              <span className="truncate">{hook.url}</span>
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="text-xs font-bold uppercase text-error"
+                  onClick={() => void apiFetch(`/integrations/webhooks/${hook.id}`, { method: 'DELETE' }).then(() => load())}
+                >
+                  {t('settings.removeWebhook')}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {secret ? <p className="mt-4 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{secret}</p> : null}
+        {secret ? <p className="mt-2 text-xs text-on-surface-variant">{t('settings.secretOnce')}</p> : null}
+        {error ? <p className="mt-3 text-sm text-error">{error}</p> : null}
+      </div>
+    </section>
   );
 }
 
