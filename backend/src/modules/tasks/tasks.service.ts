@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { NotificationType, Prisma, TaskRecurrence, TaskStatus } from '@prisma/client';
+import { NotificationType, Prisma, TaskRecurrence, TaskStatus, TaskTeamScope } from '@prisma/client';
 import { nextOccurrenceDate } from './task-recurrence.util';
 import { TaskTimelineAction, timelineSnippet } from '../../core/activity/task-timeline.constants';
 import { SocketEvents } from '../../core/websocket/socket-events.constants';
@@ -18,7 +19,13 @@ import { AssetsService } from '../assets/assets.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventsGateway } from '../../websocket/events.gateway';
 import { normalizeDueDate } from '../../core/utils/due-date.util';
-import { CreateTaskDto, ListTasksQueryDto, MoveTaskDto, UpdateTaskDto } from './dto/task.dto';
+import {
+  CreateTaskDto,
+  ListTasksQueryDto,
+  MoveTaskDto,
+  SetTaskTeamScopeDto,
+  UpdateTaskDto,
+} from './dto/task.dto';
 
 const taskAssetInclude = {
   taskAssets: {
@@ -414,15 +421,133 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     this.events.emitToOrganization(organizationId, SocketEvents.TASK_CREATED, createdPayload);
     this.events.emitToOrganization(organizationId, SocketEvents.DASHBOARD_REFRESH, { reason: 'task.created' });
     this.events.emitTaskUpdated(task.boardId, { type: 'task.created', taskId: task.id });
+    await this.spreadToTeams(organizationId, task.id, task.assigneeId, dto.teamIds);
     return this.findOne(organizationId, task.id);
   }
 
-  async findOne(organizationId: string, id: string) {
+  /** Si se elige un jefe de equipo o uno o varios equipos, la tarea queda para todo ese equipo. */
+  private async spreadToTeams(
+    organizationId: string,
+    taskId: string,
+    assigneeId: string | null,
+    teamIds: string[] | undefined,
+  ) {
+    const ids = new Set((teamIds ?? []).filter(Boolean));
+    let clearAssignee = ids.size > 0;
+    if (assigneeId) {
+      const person = await this.prisma.user.findFirst({
+        where: { id: assigneeId, organizationId },
+        select: {
+          role: { select: { name: true } },
+          teamMembers: { select: { teamId: true } },
+        },
+      });
+      if (person?.role.name === 'TEAM_LEAD' && person.teamMembers.length) {
+        for (const member of person.teamMembers) ids.add(member.teamId);
+        clearAssignee = true;
+      }
+    }
+    if (!ids.size) return;
+    const teams = await this.prisma.team.findMany({
+      where: { organizationId, id: { in: [...ids] } },
+      select: { id: true },
+    });
+    for (const team of teams) {
+      await this.prisma.taskTeam.upsert({
+        where: { taskId_teamId: { taskId, teamId: team.id } },
+        create: { taskId, teamId: team.id, scope: TaskTeamScope.ALL },
+        update: { scope: TaskTeamScope.ALL },
+      });
+      await this.prisma.taskTeamMember.deleteMany({ where: { taskId, teamId: team.id } });
+    }
+    if (clearAssignee && teams.length) {
+      await this.prisma.task.update({ where: { id: taskId }, data: { assigneeId: null } });
+    }
+  }
+
+  async setTeamScope(
+    organizationId: string,
+    actor: RequestUser,
+    taskId: string,
+    teamId: string,
+    dto: SetTaskTeamScopeDto,
+  ) {
+    const lead = await this.prisma.user.findFirst({
+      where: { id: actor.userId, organizationId, isActive: true },
+      select: {
+        role: { select: { name: true } },
+        teamMembers: { where: { teamId }, select: { teamId: true } },
+      },
+    });
+    if (lead?.role.name !== 'TEAM_LEAD' || !lead.teamMembers.length) {
+      throw new ForbiddenException('Solo el jefe de ese equipo puede repartir la tarea');
+    }
+    const link = await this.prisma.taskTeam.findFirst({
+      where: { taskId, teamId, task: { board: { organizationId } } },
+    });
+    if (!link) throw new NotFoundException();
+    if (dto.scope === TaskTeamScope.ALL) {
+      await this.prisma.taskTeam.update({
+        where: { taskId_teamId: { taskId, teamId } },
+        data: { scope: TaskTeamScope.ALL },
+      });
+      await this.prisma.taskTeamMember.deleteMany({ where: { taskId, teamId } });
+      return this.findOne(organizationId, taskId, actor);
+    }
+    const picked = await this.prisma.teamMember.findMany({
+      where: {
+        teamId,
+        userId: { in: dto.userIds ?? [] },
+        user: { isActive: true, role: { name: 'WORKER' } },
+      },
+      select: { userId: true },
+    });
+    if (!picked.length) {
+      throw new BadRequestException('Elige al menos un operario de ese equipo');
+    }
+    await this.prisma.taskTeam.update({
+      where: { taskId_teamId: { taskId, teamId } },
+      data: { scope: TaskTeamScope.PICKED },
+    });
+    await this.prisma.taskTeamMember.deleteMany({ where: { taskId, teamId } });
+    await this.prisma.taskTeamMember.createMany({
+      data: picked.map((member) => ({ taskId, teamId, userId: member.userId })),
+    });
+    return this.findOne(organizationId, taskId, actor);
+  }
+
+  async findOne(organizationId: string, id: string, viewer?: RequestUser) {
     const task = await this.prisma.task.findFirst({
       where: { id, board: { organizationId } },
       include: {
         assignee: { select: { id: true, email: true, firstName: true, lastName: true } },
         createdBy: { select: { id: true, email: true, firstName: true, lastName: true } },
+        teams: {
+          include: {
+            team: {
+              select: {
+                id: true,
+                name: true,
+                members: {
+                  select: {
+                    user: {
+                      select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        isActive: true,
+                        role: { select: { name: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            members: {
+              select: { user: { select: { id: true, firstName: true, lastName: true } } },
+            },
+          },
+        },
         board: true,
         parentTask: { select: { id: true, title: true, status: true } },
         subtasks: {
@@ -437,9 +562,30 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!task) {
       throw new NotFoundException();
     }
-    const { subtasks, ...rest } = task;
+    const leadTeamIds =
+      viewer?.role === 'TEAM_LEAD'
+        ? new Set(
+            (
+              await this.prisma.teamMember.findMany({
+                where: { userId: viewer.userId },
+                select: { teamId: true },
+              })
+            ).map((member) => member.teamId),
+          )
+        : new Set<string>();
+    const { subtasks, teams, ...rest } = task;
     return {
       ...rest,
+      teams: teams.map((link) => ({
+        teamId: link.teamId,
+        scope: link.scope,
+        team: { id: link.team.id, name: link.team.name },
+        members: link.members.map((member) => member.user),
+        operators: link.team.members
+          .map((member) => member.user)
+          .filter((user) => user.isActive && user.role.name === 'WORKER'),
+        canDistribute: leadTeamIds.has(link.teamId),
+      })),
       subtasks,
       subtaskProgress: this.computeSubtaskProgress(subtasks),
       recurrenceSeries: task.seriesId

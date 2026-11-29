@@ -5,9 +5,10 @@ import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
 import { apiJson } from '@/lib/api';
 import { formatDueDateLabel } from '@/lib/dueDates';
-import { profileCredentials, profileSkills, taskRefCode } from '@/lib/profileExtras';
+import { taskRefCode } from '@/lib/profileExtras';
 import { formatRelativeTime } from '@/lib/relativeTime';
 import { roleLabel } from '@/lib/roleLabels';
+import { userHasPermission } from '@/lib/rolePermissions';
 import { taskStatusPillClass } from '@/lib/taskStatusColors';
 
 type ProfilePayload = {
@@ -25,7 +26,7 @@ type ProfilePayload = {
     tasksCompleted: number;
     tasksCompletedMonth: number;
     monthTrendPercent: number | null;
-    efficiencyPercent: number;
+    efficiencyPercent: number | null;
     avgResolutionHours: number | null;
     resolutionStable: boolean;
     openAssignments: number;
@@ -120,8 +121,7 @@ export function ProfilePage() {
   }
 
   const initials = `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase() || '?';
-  const skills = profileSkills(user.department?.name);
-  const credentials = profileCredentials(user.role.name, data?.stats.tasksCompleted ?? 0);
+  const showPerformance = userHasPermission(sessionUser, 'reports:read');
   const stats = data?.stats;
 
   return (
@@ -180,7 +180,7 @@ export function ProfilePage() {
 
       {stats ? (
         <div className="grid grid-cols-12 gap-6">
-          <div className="col-span-12 grid grid-cols-1 gap-6 md:grid-cols-3 lg:col-span-8">
+          <div className="col-span-12 grid grid-cols-1 gap-6 md:grid-cols-3">
             <StatCard
               label={t('profile.tasksCompleted')}
               icon="check_circle"
@@ -195,73 +195,34 @@ export function ProfilePage() {
               }
               trendUp={stats.monthTrendPercent != null && stats.monthTrendPercent >= 0}
             />
-            <StatCard
-              label={t('profile.efficiencyRating')}
-              icon="bolt"
-              iconClass="text-tertiary"
-              value={`${stats.efficiencyPercent}%`}
-              progress={stats.efficiencyPercent}
-            />
-            <StatCard
-              label={t('profile.avgResolution')}
-              icon="timer"
-              iconClass="text-secondary"
-              value={stats.avgResolutionHours != null ? `${stats.avgResolutionHours}h` : '—'}
-              trend={
-                stats.resolutionStable
-                  ? t('profile.resolutionStable')
-                  : t('profile.resolutionVariable')
-              }
-              trendNeutral
-            />
+            {showPerformance ? (
+              <StatCard
+                label={t('profile.efficiencyRating')}
+                icon="bolt"
+                iconClass="text-tertiary"
+                value={
+                  stats.efficiencyPercent == null
+                    ? t('profile.noEfficiency')
+                    : `${stats.efficiencyPercent}%`
+                }
+                progress={stats.efficiencyPercent ?? undefined}
+              />
+            ) : null}
+            {showPerformance ? (
+              <StatCard
+                label={t('profile.avgResolution')}
+                icon="timer"
+                iconClass="text-secondary"
+                value={stats.avgResolutionHours != null ? `${stats.avgResolutionHours}h` : '—'}
+                trend={
+                  stats.resolutionStable
+                    ? t('profile.resolutionStable')
+                    : t('profile.resolutionVariable')
+                }
+                trendNeutral
+              />
+            ) : null}
           </div>
-
-          <section className="col-span-12 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 lg:col-span-4">
-            <h2 className="mb-6 flex items-center gap-2 text-lg font-semibold text-on-surface">
-              <span className="material-symbols-outlined text-primary">military_tech</span>
-              {t('profile.skillsTitle')}
-            </h2>
-            <div className="mb-6 flex flex-wrap gap-2">
-              {skills.map((skill) => (
-                <span
-                  key={skill}
-                  className="rounded-full bg-surface-container-high px-3 py-1 text-xs font-bold text-on-surface"
-                >
-                  {skill}
-                </span>
-              ))}
-            </div>
-            {credentials.length > 0 ? (
-              <div className="space-y-4">
-                {credentials.map((cred) => (
-                  <div
-                    key={cred.id}
-                    className={[
-                      'flex items-center gap-3 rounded-lg border p-3',
-                      cred.variant === 'tertiary'
-                        ? 'border-tertiary-container/20 bg-tertiary-container/10'
-                        : 'border-primary-container/20 bg-primary-container/10',
-                    ].join(' ')}
-                  >
-                    <span
-                      className={[
-                        'material-symbols-outlined',
-                        cred.variant === 'tertiary' ? 'text-tertiary' : 'text-primary',
-                      ].join(' ')}
-                    >
-                      {cred.variant === 'tertiary' ? 'verified_user' : 'workspace_premium'}
-                    </span>
-                    <div>
-                      <p className="text-xs font-bold text-on-surface">{t(cred.titleKey)}</p>
-                      <p className="text-[11px] text-on-surface-variant">{t(cred.subtitleKey)}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-on-surface-variant">{t('profile.noCredentials')}</p>
-            )}
-          </section>
 
           <section className="col-span-12 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
             <div className="flex items-center justify-between border-b border-outline-variant bg-surface px-6 py-4">

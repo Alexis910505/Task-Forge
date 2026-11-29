@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
+import { apiPath } from '@/lib/api';
+import { clientSessionPayload } from '@/lib/clientSession';
 import { MicrosoftButton } from '@/components/auth/MicrosoftButton';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { LanguageToggle } from '@/components/i18n/LanguageToggle';
@@ -9,13 +11,18 @@ import { ORGANIZATION_SLUG, startMicrosoftSignIn, useMicrosoftEnabled } from '@/
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login } = useAuth();
+  const { login, completeLogin } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const microsoft = useMicrosoftEnabled();
   // Datos de prueba solo en desarrollo; nunca en la versión publicada.
   const [email, setEmail] = useState(import.meta.env.DEV ? 'admin@taskforge.local' : '');
   const [password, setPassword] = useState(import.meta.env.DEV ? 'Admin123!' : '');
+  const [showPassword, setShowPassword] = useState(false);
+  const [step, setStep] = useState<'password' | 'totp' | 'enroll' | 'expired'>('password');
+  const [totp, setTotp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [enroll, setEnroll] = useState<{ token: string; secret: string } | null>(null);
   const msError = params.get('msError');
   const [error, setError] = useState<string | null>(msError ? t(`sso.errors.${msError}`, t('sso.errors.failed')) : null);
   const [loading, setLoading] = useState(false);
@@ -25,9 +32,45 @@ export function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await login({ organizationSlug: ORGANIZATION_SLUG, email, password });
+      if (step === 'expired') {
+        const res = await fetch(apiPath('/auth/password-expired'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            organizationSlug: ORGANIZATION_SLUG,
+            email,
+            password,
+            newPassword,
+            ...(totp ? { totp } : {}),
+            ...clientSessionPayload(),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { accessToken?: string; refreshToken?: string; message?: string; code?: string };
+        if (!res.ok) throw Object.assign(new Error(typeof data.message === 'string' ? data.message : t('login.signIn')), { code: data.code });
+        await completeLogin(data);
+      } else if (step === 'enroll' && enroll) {
+        const res = await fetch(apiPath('/auth/totp/enroll'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enrollToken: enroll.token, code: totp, ...clientSessionPayload() }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { accessToken?: string; refreshToken?: string; message?: string };
+        if (!res.ok) throw new Error(typeof data.message === 'string' ? data.message : t('login.confirmCode'));
+        await completeLogin(data);
+      } else {
+        await login({ organizationSlug: ORGANIZATION_SLUG, email, password, totp: step === 'totp' ? totp : undefined });
+      }
       navigate('/', { replace: true });
     } catch (err) {
+      const coded = err as Error & { code?: string; enrollToken?: string; secret?: string };
+      if (coded.code === 'totp_required') {
+        if (step === 'expired' && newPassword) setPassword(newPassword);
+        setStep('totp');
+      }
+      else if (coded.code === 'totp_enroll' && coded.enrollToken && coded.secret) {
+        setEnroll({ token: coded.enrollToken, secret: coded.secret });
+        setStep('enroll');
+      } else if (coded.code === 'password_expired') setStep('expired');
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
@@ -71,16 +114,66 @@ export function LoginPage() {
             <label htmlFor="password" className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
               {t('login.password')}
             </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(ev) => setPassword(ev.target.value)}
-              className="w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:border-transparent focus:ring-2"
-              placeholder={t('login.passwordPlaceholder')}
-            />
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(ev) => setPassword(ev.target.value)}
+                className="w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 pe-10 text-sm outline-none ring-primary focus:border-transparent focus:ring-2"
+                placeholder={t('login.passwordPlaceholder')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 end-0 flex w-10 items-center justify-center rounded text-on-surface-variant transition-colors hover:text-on-surface"
+                aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+                title={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+              >
+                <span className="material-symbols-outlined block text-[20px] leading-none">
+                  {showPassword ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
+          {step === 'totp' || step === 'enroll' ? (
+            <div>
+              <label htmlFor="totp" className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
+                {t('login.totp')}
+              </label>
+              {step === 'enroll' && enroll ? (
+                <>
+                  <p className="mb-2 text-xs text-on-surface-variant">{t('login.enrollHint')}</p>
+                  <p className="mb-2 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{enroll.secret}</p>
+                </>
+              ) : null}
+              <input
+                id="totp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={totp}
+                onChange={(ev) => setTotp(ev.target.value)}
+                className="w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:border-transparent focus:ring-2"
+                placeholder={t('login.totpPlaceholder')}
+              />
+            </div>
+          ) : null}
+          {step === 'expired' ? (
+            <div>
+              <label htmlFor="new-password" className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
+                {t('login.newPassword')}
+              </label>
+              <input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(ev) => setNewPassword(ev.target.value)}
+                className="w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:border-transparent focus:ring-2"
+              />
+            </div>
+          ) : null}
           <button
             type="submit"
             disabled={loading}

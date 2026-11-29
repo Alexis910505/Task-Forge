@@ -1,12 +1,10 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { CheckRoutineItemDto, CreateRoutineDto, UpdateRoutineDto } from './dto/routine.dto';
 import { addDays, isoWeekday, isPlausibleToday, utcDateOf } from './routine-dates.util';
@@ -34,28 +32,12 @@ export type RoutineDayStatus = 'done' | 'partial' | 'missed' | 'pending' | 'off'
 export class RoutinesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // ---------- permisos ----------
-
-  /** Crear y gestionar rutinas compartidas: quien puede asignar tareas (supervisores, jefes, admin). */
-  canManageShared(user: RequestUser): boolean {
-    return userCan(user, 'tasks:assign');
-  }
-
-  private canEdit(user: RequestUser, r: { personal: boolean; ownerId: string }): boolean {
-    if (r.personal) return r.ownerId === user.userId;
-    return r.ownerId === user.userId || this.canManageShared(user);
-  }
-
-  /** Rutinas que este usuario tiene que hacer. */
-  private doableWhere(user: RequestUser): Prisma.RoutineWhereInput {
+  /** Una rutina solo la ve y la cumple su dueño, sea cual sea el rol. */
+  private mineWhere(user: RequestUser, activeOnly = true): Prisma.RoutineWhereInput {
     return {
       organizationId: user.organizationId,
-      isActive: true,
-      OR: [
-        { personal: true, ownerId: user.userId },
-        { personal: false, assignees: { some: { userId: user.userId } } },
-        { personal: false, assignees: { none: {} } },
-      ],
+      ownerId: user.userId,
+      ...(activeOnly ? { isActive: true } : {}),
     };
   }
 
@@ -68,67 +50,54 @@ export class RoutinesService {
   // ---------- gestión ----------
 
   async list(user: RequestUser) {
-    const where: Prisma.RoutineWhereInput = this.canManageShared(user)
-      ? {
-          organizationId: user.organizationId,
-          isActive: true,
-          OR: [{ personal: true, ownerId: user.userId }, { personal: false }],
-        }
-      : this.doableWhere(user);
     const routines = await this.prisma.routine.findMany({
-      where,
+      where: this.mineWhere(user),
       include: routineInclude,
-      orderBy: [{ personal: 'asc' }, { name: 'asc' }],
+      orderBy: [{ name: 'asc' }],
     });
-    return routines.map((r) => this.present(user, r));
+    return routines.map((r) => this.present(r));
   }
 
   async findOne(user: RequestUser, id: string) {
     const r = await this.prisma.routine.findFirst({
-      where: { id, organizationId: user.organizationId, isActive: true },
+      where: { id, ...this.mineWhere(user) },
       include: routineInclude,
     });
-    if (!r || (r.personal && r.ownerId !== user.userId)) throw new NotFoundException();
-    return this.present(user, r);
+    if (!r) throw new NotFoundException();
+    return this.present(r);
   }
 
-  private present(user: RequestUser, r: RoutineFull) {
+  private present(r: RoutineFull) {
     return {
       id: r.id,
       name: r.name,
       description: r.description,
-      personal: r.personal,
+      personal: true,
       weekdays: [...r.weekdays].sort(),
       owner: r.owner,
       items: r.items.map((i) => ({ id: i.id, title: i.title })),
-      assignees: r.assignees.map((a) => a.user),
+      assignees: [] as RoutineFull['assignees'][number]['user'][],
       createdAt: r.createdAt,
-      canEdit: this.canEdit(user, r),
+      canEdit: true,
     };
   }
 
   async create(user: RequestUser, dto: CreateRoutineDto) {
-    const personal = dto.personal ?? true;
-    if (!personal && !this.canManageShared(user)) {
-      throw new ForbiddenException('No tienes permiso para crear rutinas para otros usuarios');
-    }
-    const assigneeIds = personal ? [] : await this.validAssignees(user, dto.assigneeIds ?? []);
     const r = await this.prisma.routine.create({
       data: {
         organizationId: user.organizationId,
         ownerId: user.userId,
         name: dto.name.trim(),
         description: dto.description?.trim() || null,
-        personal,
+        personal: true,
         weekdays: [...new Set(dto.weekdays)].sort(),
         items: {
           create: dto.items.map((it, i) => ({ title: it.title.trim(), sortOrder: i })),
         },
-        assignees: { create: assigneeIds.map((userId) => ({ userId })) },
       },
       include: routineInclude,
     });
-    return this.present(user, r);
+    return this.present(r);
   }
 
   async update(user: RequestUser, id: string, dto: UpdateRoutineDto) {
@@ -136,12 +105,7 @@ export class RoutinesService {
       where: { id, organizationId: user.organizationId, isActive: true },
       include: { items: true },
     });
-    if (!r || (r.personal && r.ownerId !== user.userId)) throw new NotFoundException();
-    if (!this.canEdit(user, r)) throw new ForbiddenException();
-    const assigneeIds =
-      dto.assigneeIds !== undefined && !r.personal
-        ? await this.validAssignees(user, dto.assigneeIds)
-        : null;
+    if (!r || r.ownerId !== user.userId) throw new NotFoundException();
 
     await this.prisma.$transaction(async (tx) => {
       await tx.routine.update({
@@ -170,12 +134,6 @@ export class RoutinesService {
           }
         }
       }
-      if (assigneeIds) {
-        await tx.routineAssignee.deleteMany({ where: { routineId: id } });
-        await tx.routineAssignee.createMany({
-          data: assigneeIds.map((userId) => ({ routineId: id, userId })),
-        });
-      }
     });
     return this.findOne(user, id);
   }
@@ -185,20 +143,9 @@ export class RoutinesService {
     const r = await this.prisma.routine.findFirst({
       where: { id, organizationId: user.organizationId, isActive: true },
     });
-    if (!r || (r.personal && r.ownerId !== user.userId)) throw new NotFoundException();
-    if (!this.canEdit(user, r)) throw new ForbiddenException();
+    if (!r || r.ownerId !== user.userId) throw new NotFoundException();
     await this.prisma.routine.update({ where: { id }, data: { isActive: false } });
     return { ok: true };
-  }
-
-  private async validAssignees(user: RequestUser, ids: string[]): Promise<string[]> {
-    const unique = [...new Set(ids)];
-    if (!unique.length) return [];
-    const found = await this.prisma.user.count({
-      where: { id: { in: unique }, organizationId: user.organizationId },
-    });
-    if (found !== unique.length) throw new BadRequestException('Usuario asignado no válido');
-    return unique;
   }
 
   // ---------- el día ----------
@@ -207,7 +154,7 @@ export class RoutinesService {
   async today(user: RequestUser, date: string) {
     this.assertToday(date);
     const routines = await this.prisma.routine.findMany({
-      where: { ...this.doableWhere(user), weekdays: { has: isoWeekday(date) } },
+      where: { ...this.mineWhere(user), weekdays: { has: isoWeekday(date) } },
       include: { items: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } },
       orderBy: [{ personal: 'asc' }, { name: 'asc' }],
     });
@@ -217,7 +164,7 @@ export class RoutinesService {
   async check(user: RequestUser, routineId: string, dto: CheckRoutineItemDto) {
     this.assertToday(dto.date);
     const r = await this.prisma.routine.findFirst({
-      where: { id: routineId, ...this.doableWhere(user) },
+      where: { id: routineId, ...this.mineWhere(user) },
       include: { items: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } },
     });
     if (!r) throw new NotFoundException();
@@ -272,7 +219,7 @@ export class RoutinesService {
       id: r.id,
       name: r.name,
       description: r.description,
-      personal: r.personal,
+      personal: true,
       weekdays: [...r.weekdays].sort(),
       date,
       items,
@@ -356,38 +303,24 @@ export class RoutinesService {
     };
   }
 
-  /** Cumplimiento por persona (para quien gestiona la rutina) o solo el propio. */
+  /** Cumplimiento del dueño. Nadie más puede abrir la rutina. */
   async stats(user: RequestUser, id: string, date: string) {
     this.assertToday(date);
     const r = await this.prisma.routine.findFirst({
-      where: { id, organizationId: user.organizationId },
-      include: { assignees: { include: { user: { select: userSelect } } } },
+      where: { id, ...this.mineWhere(user, false) },
     });
-    if (!r || (r.personal && r.ownerId !== user.userId)) throw new NotFoundException();
+    if (!r) throw new NotFoundException();
 
-    let people: { id: string; firstName: string; lastName: string; email: string }[];
-    if (r.personal || !this.canEdit(user, r)) {
-      const me = await this.prisma.user.findUniqueOrThrow({
-        where: { id: user.userId },
-        select: userSelect,
-      });
-      people = [me];
-    } else if (r.assignees.length) {
-      people = r.assignees.map((a) => a.user);
-    } else {
-      // Rutina para todos: las personas activas de la organización.
-      people = await this.prisma.user.findMany({
-        where: { organizationId: user.organizationId, isActive: true },
-        select: userSelect,
-        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-        take: 200,
-      });
-    }
+    const me = await this.prisma.user.findUniqueOrThrow({
+      where: { id: user.userId },
+      select: userSelect,
+    });
+    const people = [me];
     const rows = await Promise.all(
       people.map(async (p) => ({ user: p, ...(await this.userStats(p.id, r, date)) })),
     );
     return {
-      routine: { id: r.id, name: r.name, personal: r.personal, weekdays: [...r.weekdays].sort() },
+      routine: { id: r.id, name: r.name, personal: true, weekdays: [...r.weekdays].sort() },
       date,
       people: rows,
     };

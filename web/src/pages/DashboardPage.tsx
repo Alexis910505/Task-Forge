@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { activityIcon, activityTimelineMessage } from '@/lib/activityMessage';
 import { apiFetch } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/relativeTime';
+import { userHasPermission } from '@/lib/rolePermissions';
 import { TASK_STATUS_ORDER, taskStatusChartColor } from '@/lib/taskStatusColors';
 
 type DashboardPeriod = 'daily' | 'weekly' | 'monthly';
@@ -40,8 +42,8 @@ type UrgentTaskRow = {
 type DashboardSummary = {
   period: DashboardPeriod;
   usersActive: number | null;
-  /** `mine`: panel personal (Operario); `all`: panel de gestión. */
-  scope?: 'mine' | 'all';
+  /** `mine`: solo él. `team`: él y sus equipos. `all`: toda la empresa. */
+  scope?: 'mine' | 'team' | 'all';
   tasksTotal: number;
   tasksByStatus: Partial<Record<string, number>>;
   overdue: number;
@@ -52,6 +54,7 @@ type DashboardSummary = {
   trendPercent: number | null;
   recentActivity: ActivityRow[];
   departmentWorkload: DeptWorkload[];
+  teamWorkload?: DeptWorkload[];
 };
 
 const PERIODS: DashboardPeriod[] = ['daily', 'weekly', 'monthly'];
@@ -61,6 +64,7 @@ const CHART_TRACK = '#e2e7ff';
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
+  const { user } = useAuth();
   const locale = i18n.language ?? 'es';
   const [period, setPeriod] = useState<DashboardPeriod>('daily');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -127,9 +131,11 @@ export function DashboardPage() {
     loadErrorStatus != null
       ? `${t('dashboard.loadErrorPrefix')} (${loadErrorStatus}). ${t('dashboard.loadErrorRetry')}`
       : summary
-        ? summary.scope === 'mine'
-          ? t('dashboard.subtitleMine')
-          : t('dashboard.subtitleLive')
+        ? summary.scope === 'team'
+          ? t('dashboard.subtitleTeam')
+          : summary.scope === 'mine'
+            ? t('dashboard.subtitleMine')
+            : t('dashboard.subtitleLive')
         : t('dashboard.subtitle');
 
   const donutSegments = useMemo(() => {
@@ -245,7 +251,13 @@ export function DashboardPage() {
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h2 className="text-lg font-semibold text-on-surface">{t('dashboard.tasksByStatus')}</h2>
-              <p className="text-sm text-on-surface-variant">{summary?.scope === 'mine' ? t('dashboard.mineDataCaption') : t('dashboard.orgDataCaption')}</p>
+              <p className="text-sm text-on-surface-variant">
+                {summary?.scope === 'team'
+                  ? t('dashboard.teamDataCaption')
+                  : summary?.scope === 'mine'
+                    ? t('dashboard.mineDataCaption')
+                    : t('dashboard.orgDataCaption')}
+              </p>
             </div>
           </div>
           <div className="flex flex-col items-center gap-8 md:flex-row md:items-center md:justify-center">
@@ -303,16 +315,34 @@ export function DashboardPage() {
               <li className="text-sm text-on-surface-variant">{t('dashboard.noActivity')}</li>
             )}
           </ul>
-          <Link
-            to="/activity"
-            className="mt-6 block w-full rounded-lg border border-outline-variant py-2.5 text-center text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container-high"
-          >
-            {t('dashboard.viewAllActivity')}
-          </Link>
+          {userHasPermission(user, 'activity:read') ? (
+            <Link
+              to="/activity"
+              className="mt-6 block w-full rounded-lg border border-outline-variant py-2.5 text-center text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container-high"
+            >
+              {t('dashboard.viewAllActivity')}
+            </Link>
+          ) : null}
         </div>
       </div>
 
-      {summary?.scope !== 'mine' ? (
+      {summary?.scope === 'team' ? (
+        <div className="mt-8">
+          <h2 className="mb-4 text-lg font-semibold text-on-surface">{t('dashboard.teamWorkloadTitle')}</h2>
+          {summary.teamWorkload?.length ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {summary.teamWorkload.map((team) => (
+                <DeptCard key={team.id} dept={team} membersLabel="dashboard.teamMembers" />
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">
+              {t('dashboard.noTeams')}
+            </p>
+          )}
+        </div>
+      ) : null}
+      {summary?.scope === 'all' ? (
       <div className="mt-8">
         <h2 className="mb-4 text-lg font-semibold text-on-surface">{t('dashboard.deptWorkloadTitle')}</h2>
         {summary?.departmentWorkload?.length ? (
@@ -425,7 +455,13 @@ function DonutLegend({
   );
 }
 
-function DeptCard({ dept }: { dept: DeptWorkload }) {
+function DeptCard({
+  dept,
+  membersLabel = 'dashboard.deptMembers',
+}: {
+  dept: DeptWorkload;
+  membersLabel?: 'dashboard.deptMembers' | 'dashboard.teamMembers';
+}) {
   const { t } = useTranslation();
   const loadPct =
     dept.totalTasks > 0 ? Math.min(100, Math.round((dept.openTasks / dept.totalTasks) * 100)) : 0;
@@ -451,7 +487,7 @@ function DeptCard({ dept }: { dept: DeptWorkload }) {
         <span className="text-base font-normal text-on-surface-variant">/{dept.totalTasks}</span>
       </p>
       <p className="mt-1 text-[11px] text-on-surface-variant">
-        {t('dashboard.deptMembers', { count: dept.memberCount })}
+        {t(membersLabel, { count: dept.memberCount })}
       </p>
       <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-outline-variant/30">
         <div className={`h-full rounded-full ${barColor}`} style={{ width: `${loadPct}%` }} />

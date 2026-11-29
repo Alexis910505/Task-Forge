@@ -1,23 +1,43 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TaskStatus } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
   assertCanAccessTeam,
-  assertCanCreateTeam,
-  assertCanDeleteTeam,
-  isTeamScopedRole,
   resolveAccessScope,
   teamListWhere,
 } from '../../core/security/access-scope';
+import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
+import { WorkspaceAlertsService } from '../workspace/workspace-alerts.service';
 import { CreateTeamDto } from './dto/create-team.dto';
 
 @Injectable()
 export class TeamsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly alerts: WorkspaceAlertsService,
+  ) {}
 
   private scope(user: RequestUser) {
     return resolveAccessScope(this.prisma, user.userId, user.organizationId, user.role);
+  }
+
+  /** Solo los equipos del usuario. No requiere «Ver equipos». */
+  async findMine(user: RequestUser) {
+    const teams = await this.prisma.team.findMany({
+      where: {
+        organizationId: user.organizationId,
+        members: { some: { userId: user.userId } },
+      },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, departmentId: true },
+    });
+    return teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      departmentId: team.departmentId,
+      members: [{ user: { id: user.userId } }],
+    }));
   }
 
   async findAll(user: RequestUser) {
@@ -57,19 +77,25 @@ export class TeamsService {
               })
             : 0;
 
+        const visibleMembers =
+          user.role === 'ADMIN'
+            ? team.members
+            : team.members.filter((m) => m.user.role.name !== 'ADMIN');
         const leadUser =
-          team.members.find((m) => m.user.role.name === 'TEAM_LEAD')?.user ??
-          team.members.find((m) => m.user.role.name === 'SUPERVISOR')?.user ??
-          team.members.find((m) => m.user.role.name === 'DEPT_HEAD')?.user ??
-          team.members.find((m) => m.user.role.name === 'ADMIN')?.user ??
-          team.members[0]?.user ??
+          visibleMembers.find((m) => m.user.role.name === 'TEAM_LEAD')?.user ??
+          visibleMembers.find((m) => m.user.role.name === 'SUPERVISOR')?.user ??
+          visibleMembers.find((m) => m.user.role.name === 'DEPT_HEAD')?.user ??
+          (user.role === 'ADMIN'
+            ? team.members.find((m) => m.user.role.name === 'ADMIN')?.user
+            : undefined) ??
+          visibleMembers[0]?.user ??
           null;
 
         return {
           id: team.id,
           name: team.name,
           department: team.department,
-          memberCount: team.members.length,
+          memberCount: visibleMembers.length,
           activeTasks,
           lead: leadUser
             ? {
@@ -79,7 +105,7 @@ export class TeamsService {
                 email: leadUser.email,
               }
             : null,
-          members: team.members.map((m) => ({
+          members: visibleMembers.map((m) => ({
             id: m.id,
             user: {
               id: m.user.id,
@@ -95,14 +121,19 @@ export class TeamsService {
   }
 
   async create(user: RequestUser, dto: CreateTeamDto) {
-    const scope = await this.scope(user);
-    const departmentId = await this.resolveDepartmentId(user.organizationId, dto.departmentId);
-    assertCanCreateTeam(scope, departmentId);
+    let departmentId = await this.resolveDepartmentId(user.organizationId, dto.departmentId);
+    if (!userCan(user, 'departments:write_all')) {
+      if (!user.departmentId) {
+        throw new ForbiddenException('No tienes un departamento para crear el equipo');
+      }
+      departmentId = user.departmentId;
+    }
     const team = await this.prisma.team.create({
       data: {
         name: dto.name.trim(),
         organizationId: user.organizationId,
         departmentId,
+        createdById: user.userId,
       },
       include: {
         department: { select: { id: true, name: true } },
@@ -113,7 +144,7 @@ export class TeamsService {
       id: team.id,
       name: team.name,
       department: team.department,
-      memberCount: 0,
+      memberCount: team.members.length,
       activeTasks: 0,
       lead: null,
       members: [],
@@ -125,19 +156,18 @@ export class TeamsService {
     const team = await this.ensureTeam(user.organizationId, id);
     assertCanAccessTeam(scope, team);
 
-    // Solo ADMIN / DEPT_HEAD pueden cambiar el departamento del equipo.
-    if (dto.departmentId !== undefined && isTeamScopedRole(scope.role)) {
-      throw new ConflictException('Un rol acotado por equipos no puede reasignar el departamento');
+    if (
+      dto.departmentId !== undefined &&
+      (dto.departmentId || null) !== team.departmentId &&
+      !userCan(user, 'departments:write_all')
+    ) {
+      throw new ConflictException('No puedes cambiar el departamento del equipo');
     }
 
     const departmentId =
       dto.departmentId !== undefined
         ? await this.resolveDepartmentId(user.organizationId, dto.departmentId || null)
         : undefined;
-
-    if (departmentId !== undefined && scope.role === 'DEPT_HEAD' && departmentId !== scope.departmentId) {
-      throw new ConflictException('Solo puedes asignar equipos a tu departamento');
-    }
 
     await this.prisma.team.update({
       where: { id },
@@ -153,7 +183,7 @@ export class TeamsService {
   async remove(user: RequestUser, id: string) {
     const scope = await this.scope(user);
     const team = await this.ensureTeam(user.organizationId, id);
-    assertCanDeleteTeam(scope, team);
+    assertCanAccessTeam(scope, team);
     await this.prisma.team.delete({ where: { id } });
     return { deleted: true };
   }
@@ -168,8 +198,11 @@ export class TeamsService {
     if (!member) {
       throw new NotFoundException('Usuario no encontrado en la organización');
     }
+    if (!userCan(user, 'departments:write_all') && team.departmentId && member.departmentId !== team.departmentId) {
+      throw new ForbiddenException('Solo puedes añadir personas del mismo departamento');
+    }
     try {
-      return this.prisma.teamMember.create({
+      const created = await this.prisma.teamMember.create({
         data: { teamId, userId },
         include: {
           user: {
@@ -183,6 +216,14 @@ export class TeamsService {
           },
         },
       });
+      const person = `${created.user.firstName} ${created.user.lastName}`.trim();
+      void this.alerts.deploymentChanged({
+        organizationId: user.organizationId,
+        actorUserId: user.userId,
+        personName: person,
+        change: `entró en el equipo ${team.name}`,
+      });
+      return created;
     } catch {
       throw new ConflictException('El usuario ya pertenece a este equipo');
     }
@@ -192,7 +233,20 @@ export class TeamsService {
     const scope = await this.scope(user);
     const team = await this.ensureTeam(user.organizationId, teamId);
     assertCanAccessTeam(scope, team);
+    const member = await this.prisma.user.findFirst({
+      where: { id: userId, organizationId: user.organizationId },
+      select: { firstName: true, lastName: true },
+    });
     await this.prisma.teamMember.deleteMany({ where: { teamId, userId } });
+    if (member) {
+      const person = `${member.firstName} ${member.lastName}`.trim();
+      void this.alerts.deploymentChanged({
+        organizationId: user.organizationId,
+        actorUserId: user.userId,
+        personName: person,
+        change: `salió del equipo ${team.name}`,
+      });
+    }
     return { deleted: true };
   }
 

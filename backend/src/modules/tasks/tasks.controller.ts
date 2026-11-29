@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { TasksService } from './tasks.service';
-import { CreateTaskDto, ListTasksQueryDto, MoveTaskDto, UpdateTaskDto } from './dto/task.dto';
+import { CreateTaskDto, ListTasksQueryDto, MoveTaskDto, SetTaskTeamScopeDto, UpdateTaskDto } from './dto/task.dto';
 import { LinkTaskAssetsDto } from './dto/task-assets.dto';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
 import type { Request } from 'express';
@@ -31,7 +31,11 @@ export class TasksController {
   @RequirePermissions('tasks:write')
   @ApiOperation({ summary: 'Crear tarea' })
   async create(@Req() req: Request & { user: RequestUser }, @Body() dto: CreateTaskDto) {
-    this.access.assertAssignee(req.user, dto.assigneeId);
+    dto.assigneeId = await this.access.resolveCreateAssignee(req.user, dto.assigneeId);
+    if (!this.access.canAssign(req.user)) dto.teamIds = undefined;
+    else if (dto.teamIds?.length) {
+      dto.teamIds = await this.access.filterCreateTeamIds(req.user, dto.teamIds);
+    }
     if (dto.parentTaskId) await this.access.assert(req.user, dto.parentTaskId);
     return this.tasks.create(req.user.organizationId, req.user.userId, dto);
   }
@@ -81,7 +85,20 @@ export class TasksController {
   @ApiOperation({ summary: 'Detalle de tarea' })
   async findOne(@Req() req: Request & { user: RequestUser }, @Param('id') id: string) {
     await this.access.assert(req.user, id);
-    return this.tasks.findOne(req.user.organizationId, id);
+    return this.tasks.findOne(req.user.organizationId, id, req.user);
+  }
+
+  @Patch(':id/teams/:teamId')
+  @RequirePermissions('tasks:read')
+  @ApiOperation({ summary: 'El jefe de equipo deja la tarea para todo el equipo o para operarios suyos' })
+  async setTeamScope(
+    @Req() req: Request & { user: RequestUser },
+    @Param('id') id: string,
+    @Param('teamId') teamId: string,
+    @Body() dto: SetTaskTeamScopeDto,
+  ) {
+    await this.access.assert(req.user, id);
+    return this.tasks.setTeamScope(req.user.organizationId, req.user, id, teamId, dto);
   }
 
   @Patch(':id')

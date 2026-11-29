@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -9,6 +10,9 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { ipAllowed, PASSWORD_MAX_AGE_MS, readSecuritySettings } from '../../core/security/org-policy';
+import { microsoftReady } from './microsoft-config';
+import { otpauthUrl, randomTotpSecret, totpMatches } from '../../core/security/totp';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import type { ClientSessionDto } from './dto/client-session.dto';
@@ -77,7 +81,7 @@ export class AuthService {
     );
   }
 
-  async login(dto: LoginDto): Promise<AuthTokensDto> {
+  async login(dto: LoginDto, ip = ''): Promise<AuthTokensDto> {
     const slug = dto.organizationSlug.toLowerCase().trim();
     const org = await this.prisma.organization.findUnique({ where: { slug } });
     if (!org) {
@@ -107,6 +111,7 @@ export class AuthService {
     if (!ok) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
+    await this.assertEntryPolicy(user, org.settings, ip, dto.totp);
     return this.issueTokens(
       user.id,
       user.email,
@@ -115,6 +120,175 @@ export class AuthService {
       org.slug,
       this.clientSessionFromDto(dto),
     );
+  }
+
+  async replaceExpiredPassword(dto: LoginDto & { newPassword: string }, ip = ''): Promise<AuthTokensDto> {
+    const slug = dto.organizationSlug.toLowerCase().trim();
+    const org = await this.prisma.organization.findUnique({ where: { slug } });
+    if (!org) throw new UnauthorizedException('Organización no válida');
+    const user = await this.prisma.user.findUnique({
+      where: { organizationId_email: { organizationId: org.id, email: dto.email.toLowerCase().trim() } },
+      include: { role: true },
+    });
+    if (!user?.isActive || !user.passwordHash) throw new UnauthorizedException('Credenciales inválidas');
+    const ok = await bcrypt.compare(dto.password, user.passwordHash).catch(() => false);
+    if (!ok) throw new UnauthorizedException('Credenciales inválidas');
+    const security = readSecuritySettings(org.settings);
+    if (!security.passwordRotation || !this.passwordExpired(user)) {
+      throw new BadRequestException('Esta contraseña todavía no pide cambio');
+    }
+    if (dto.newPassword.trim().length < 8) {
+      throw new BadRequestException('La nueva contraseña necesita al menos 8 caracteres');
+    }
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    const updated = await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, passwordChangedAt: new Date() },
+      include: { role: true },
+    });
+    await this.assertEntryPolicy(updated, org.settings, ip, dto.totp);
+    return this.issueTokens(
+      updated.id,
+      updated.email,
+      updated.role.name,
+      org.id,
+      org.slug,
+      this.clientSessionFromDto(dto),
+    );
+  }
+
+  async confirmTotpEnroll(enrollToken: string, code: string, session?: ClientSessionDto): Promise<AuthTokensDto> {
+    let sub = '';
+    try {
+      const payload = await this.jwt.verifyAsync<{ sub?: string; purpose?: string }>(enrollToken, {
+        secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      });
+      if (payload.purpose !== 'totp_enroll' || !payload.sub) throw new Error('purpose');
+      sub = payload.sub;
+    } catch {
+      throw new UnauthorizedException('El alta del código caducó. Vuelve a entrar.');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: sub },
+      include: { role: true, organization: true },
+    });
+    if (!user?.isActive || !user.totpSecret || !totpMatches(user.totpSecret, code)) {
+      throw new UnauthorizedException('El código no es válido');
+    }
+    await this.prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
+    return this.issueTokens(
+      user.id,
+      user.email,
+      user.role.name,
+      user.organizationId,
+      user.organization.slug,
+      session ? this.clientSessionFromDto(session) : undefined,
+    );
+  }
+
+  async startTotp(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException();
+    if (user.totpEnabled) throw new BadRequestException('La verificación ya está activa');
+    const secret = randomTotpSecret();
+    await this.prisma.user.update({ where: { id: userId }, data: { totpSecret: secret, totpEnabled: false } });
+    return { secret, otpauthUrl: otpauthUrl(user.email, secret) };
+  }
+
+  async confirmTotp(userId: string, code: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.totpSecret || !totpMatches(user.totpSecret, code)) {
+      throw new UnauthorizedException('El código no es válido');
+    }
+    await this.prisma.user.update({ where: { id: userId }, data: { totpEnabled: true } });
+    return { enabled: true };
+  }
+
+  async disableTotp(userId: string, password: string, code: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { organization: true, role: true },
+    });
+    if (!user?.passwordHash) throw new UnauthorizedException('Credenciales inválidas');
+    if (user.role.name !== 'ADMIN' && readSecuritySettings(user.organization.settings).requireTotp) {
+      throw new BadRequestException('La empresa exige el código. No se puede desactivar.');
+    }
+    const ok = await bcrypt.compare(password, user.passwordHash).catch(() => false);
+    if (!ok || !user.totpSecret || !totpMatches(user.totpSecret, code)) {
+      throw new UnauthorizedException('Contraseña o código no válidos');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { totpEnabled: false, totpSecret: null },
+    });
+    return { enabled: false };
+  }
+
+  private async assertEntryPolicy(
+    user: {
+      id: string;
+      email: string;
+      totpEnabled: boolean;
+      totpSecret: string | null;
+      passwordChangedAt: Date;
+      createdAt: Date;
+      role: { name: string };
+    },
+    settings: unknown,
+    ip: string,
+    totp?: string,
+  ) {
+    const security = readSecuritySettings(settings);
+    const superAdmin = user.role.name === 'ADMIN';
+    if (!superAdmin && !ipAllowed(security.ipAllowlist, ip)) {
+      throw new UnauthorizedException({ code: 'ip_blocked', message: 'Esta red no está autorizada' });
+    }
+    if (!superAdmin && security.requireMicrosoft && microsoftReady(settings, this.config)) {
+      throw new UnauthorizedException({
+        code: 'microsoft_required',
+        message: 'Esta empresa entra solo con Microsoft',
+      });
+    }
+    if (!superAdmin && security.passwordRotation && this.passwordExpired(user)) {
+      throw new UnauthorizedException({
+        code: 'password_expired',
+        message: 'La contraseña lleva más de 90 días. Elige una nueva.',
+      });
+    }
+    if (user.totpEnabled) {
+      if (!totp) {
+        throw new UnauthorizedException({
+          code: 'totp_required',
+          message: 'Introduce el código de la app de autenticación',
+        });
+      }
+      if (!user.totpSecret || !totpMatches(user.totpSecret, totp)) {
+        throw new UnauthorizedException({ code: 'totp_invalid', message: 'El código no es válido' });
+      }
+      return;
+    }
+    if (!superAdmin && security.requireTotp) {
+      const secret = user.totpSecret ?? randomTotpSecret();
+      if (!user.totpSecret) {
+        await this.prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+      }
+      const enrollToken = await this.jwt.signAsync(
+        { sub: user.id, purpose: 'totp_enroll' },
+        { secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'), expiresIn: 15 * 60 },
+      );
+      throw new UnauthorizedException({
+        code: 'totp_enroll',
+        message: 'Esta empresa exige un código. Añádelo a tu app y confírmalo.',
+        enrollToken,
+        secret,
+        otpauthUrl: otpauthUrl(user.email, secret),
+      });
+    }
+  }
+
+  private passwordExpired(user: { passwordChangedAt: Date | null; createdAt: Date }): boolean {
+    const changed = user.passwordChangedAt ?? user.createdAt;
+    return Date.now() - changed.getTime() > PASSWORD_MAX_AGE_MS;
   }
 
   async refresh(userId: string, refreshToken: string): Promise<AuthTokensDto> {

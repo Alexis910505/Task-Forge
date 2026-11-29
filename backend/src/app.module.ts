@@ -28,6 +28,9 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { RoutinesModule } from './modules/routines/routines.module';
 import { EventsModule } from './websocket/events.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { WorkspaceAlertsModule } from './modules/workspace/workspace-alerts.module';
+import { PlatformModule } from './modules/platform/platform.module';
 
 @Module({
   imports: [
@@ -56,6 +59,9 @@ import { EventsModule } from './websocket/events.module';
     DashboardModule,
     ReportsModule,
     RoutinesModule,
+    IntegrationsModule,
+    WorkspaceAlertsModule,
+    PlatformModule,
     EventsModule,
   ],
   controllers: [HealthController],

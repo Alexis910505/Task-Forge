@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
@@ -10,7 +10,7 @@ import {
   isAccessManagerRole,
   userHasPermission,
 } from '@/lib/rolePermissions';
-import { permissionHint, permissionLabel, permissionsForDisplay } from '@/lib/permissionLabels';
+import { permissionGroups, permissionHint, permissionLabel } from '@/lib/permissionLabels';
 import { roleLabel } from '@/lib/roleLabels';
 
 type EmploymentType = 'PART_TIME' | 'FULL_TIME' | 'FULL_TIME_SEASONAL';
@@ -94,13 +94,23 @@ export function UsersRolesPage() {
   const { user: currentUser, refreshProfile } = useAuth();
   const managesAccess = isAccessManagerRole(currentUser?.role?.name);
   const canWriteRoles = managesAccess && userHasPermission(currentUser, 'users:write');
-  const canCreateUsers = managesAccess;
+  const operatorOnly =
+    userHasPermission(currentUser, 'users:manage_operators') &&
+    !userHasPermission(currentUser, 'users:assign_roles') &&
+    !managesAccess;
+  const canCreateUsers = managesAccess || operatorOnly;
   // Super Admin o IT pueden cambiar correo y contraseña de otros usuarios.
   const canEditCredentials = managesAccess;
-  /** IT gestiona solo roles personalizados; los de fábrica son del Super Admin. */
-  const canEditRole = (r: { isSystem: boolean }) =>
-    currentUser?.role?.name === 'ADMIN' || (canWriteRoles && !r.isSystem);
+  const seeAllRoles = userHasPermission(currentUser, 'roles:read_all');
+  const canEditRole = (r: { name: string; isSystem: boolean }) => {
+    const actorName = currentUser?.role?.name;
+    if (!actorName || r.name === actorName) return false;
+    if (actorName === 'ADMIN') return true;
+    if (!canAssignRoleByHierarchy(actorName, r.name)) return false;
+    return true;
+  };
   const canManageUsers = userHasPermission(currentUser, 'users:write');
+  const canChooseDepartment = userHasPermission(currentUser, 'departments:write_all');
   const isAdmin = currentUser?.role?.name === 'ADMIN';
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
@@ -120,7 +130,6 @@ export function UsersRolesPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   /** Alta por invitación (sin contraseña): la persona activa su cuenta con el enlace. */
-  const [inviteMode, setInviteMode] = useState(true);
   const [invitation, setInvitation] = useState<InvitationResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
@@ -141,8 +150,12 @@ export function UsersRolesPage() {
 
   const editingSelf =
     modalMode === 'edit' && editingUserId != null && editingUserId === currentUser?.id;
+  const editingUser = users.find((u) => u.id === editingUserId) ?? null;
+  const operatorRoleLocked =
+    operatorOnly && modalMode === 'edit' && editingUser != null && editingUser.role.name !== 'WORKER';
   const canChangeRoleInForm = Boolean(
-    isAdmin || (modalMode === 'edit' && !editingSelf) || modalMode === 'create',
+    !operatorRoleLocked &&
+      (isAdmin || (modalMode === 'edit' && !editingSelf) || modalMode === 'create'),
   );
   const canChangeActiveInForm = Boolean(
     isAdmin || (modalMode === 'edit' && !editingSelf) || modalMode === 'create',
@@ -175,16 +188,37 @@ export function UsersRolesPage() {
     void load();
   }, [load]);
 
+  const visibleRoles = useMemo(
+    () =>
+      seeAllRoles
+        ? roles
+        : roles.filter((r) => canAssignRoleByHierarchy(currentUser?.role?.name, r.name)),
+    [seeAllRoles, roles, currentUser?.role?.name],
+  );
+  const visibleUsers = useMemo(
+    () =>
+      seeAllRoles
+        ? users
+        : users.filter((u) => canAssignRoleByHierarchy(currentUser?.role?.name, u.role.name)),
+    [seeAllRoles, users, currentUser?.role?.name],
+  );
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter((u) => {
+    if (!q) return visibleUsers;
+    return visibleUsers.filter((u) => {
       const hay = `${u.firstName} ${u.lastName} ${u.email} ${u.role.name} ${u.department?.name ?? ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [users, search]);
+  }, [visibleUsers, search]);
 
   const assignableRoles = useMemo(() => {
+    if (operatorOnly) {
+      if (operatorRoleLocked && editingUser) {
+        return roles.filter((r) => r.id === editingUser.role.id);
+      }
+      return roles.filter((r) => r.name === 'WORKER' || (editingSelf && r.id === roleId));
+    }
     const actorRole = currentUser?.role?.name;
     if (!actorRole || isAdmin) return roles;
     return roles.filter(
@@ -192,17 +226,28 @@ export function UsersRolesPage() {
         canAssignRoleByHierarchy(actorRole, r.name) ||
         (editingSelf && r.id === roleId),
     );
-  }, [roles, currentUser?.role?.name, isAdmin, editingSelf, roleId]);
+  }, [
+    operatorOnly,
+    operatorRoleLocked,
+    editingUser,
+    roles,
+    currentUser?.role?.name,
+    isAdmin,
+    editingSelf,
+    roleId,
+  ]);
+
+  const canOperateUser = (u: { id: string; role?: { name?: string } | null }) =>
+    canManageUsers &&
+    canEditUserByHierarchy(currentUser, u) &&
+    (!operatorOnly || u.role?.name === 'WORKER');
 
   const selectableForBulk = useMemo(
-    () =>
-      filteredUsers.filter(
-        (u) => canEditUserByHierarchy(currentUser, u) && u.id !== currentUser?.id,
-      ),
-    [filteredUsers, currentUser],
+    () => filteredUsers.filter((u) => canOperateUser(u) && u.id !== currentUser?.id),
+    [filteredUsers, currentUser, operatorOnly, canManageUsers],
   );
 
-  const activeCount = useMemo(() => users.filter((u) => u.isActive).length, [users]);
+  const activeCount = useMemo(() => visibleUsers.filter((u) => u.isActive).length, [visibleUsers]);
 
   const roleCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -249,7 +294,6 @@ export function UsersRolesPage() {
     setFormError(null);
     setEmail('');
     setPassword('');
-    setInviteMode(true);
     setShowPassword(false);
     setFirstName('');
     setLastName('');
@@ -289,11 +333,9 @@ export function UsersRolesPage() {
   async function submitCreate(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (!inviteMode && password.length < 8) {
-      setFormError(t('users.validationPassword'));
-      return;
-    }
-    if (!roleId) {
+    const workerRoleId = roles.find((r) => r.name === 'WORKER')?.id ?? '';
+    const createRoleId = operatorOnly ? workerRoleId : roleId;
+    if (!createRoleId) {
       setFormError(t('users.validationRole'));
       return;
     }
@@ -302,11 +344,12 @@ export function UsersRolesPage() {
       method: 'POST',
       body: JSON.stringify({
         email: email.trim().toLowerCase(),
-        ...(inviteMode ? {} : { password }),
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        roleId,
-        departmentId: departmentId || undefined,
+        roleId: createRoleId,
+        departmentId: canChooseDepartment
+          ? departmentId || undefined
+          : currentUser?.department?.id || undefined,
         employmentType,
       }),
     });
@@ -367,11 +410,11 @@ export function UsersRolesPage() {
     const body: Record<string, unknown> = {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
-      departmentId: departmentId || null,
+      ...(canChooseDepartment ? { departmentId: departmentId || null } : {}),
       employmentType,
     };
-    if (isAdmin || !selfEdit) {
-      body.roleId = roleId;
+    if ((isAdmin || !selfEdit) && !operatorRoleLocked) {
+      body.roleId = operatorOnly ? (roles.find((r) => r.name === 'WORKER')?.id ?? roleId) : roleId;
       body.isActive = isActive;
     }
     if (canEditCredentials) {
@@ -568,7 +611,7 @@ export function UsersRolesPage() {
   }
 
   async function togglePermissionInMatrix(role: RoleRow, perm: string) {
-    if (!canWriteRoles || !canEditRole(role)) return;
+    if (!canEditRole(role)) return;
     const next = new Set(role.permissions ?? []);
     if (next.has(perm)) next.delete(perm);
     else next.add(perm);
@@ -685,6 +728,7 @@ export function UsersRolesPage() {
               </div>
               {canManageUsers && someSelected ? (
                 <div className="flex flex-wrap gap-2">
+                  {canChooseDepartment ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -696,15 +740,18 @@ export function UsersRolesPage() {
                     <span className="material-symbols-outlined text-lg">folder_shared</span>
                     {t('users.bulkMoveDept')}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void bulkDelete()}
-                    disabled={submitting}
-                    className="inline-flex items-center gap-2 rounded-lg border border-error/20 px-3 py-1.5 text-xs font-bold uppercase text-error hover:bg-error/5 disabled:opacity-50"
-                  >
-                    <span className="material-symbols-outlined text-lg">delete</span>
-                    {t('users.bulkDelete')}
-                  </button>
+                  ) : null}
+                  {operatorOnly ? null : (
+                    <button
+                      type="button"
+                      onClick={() => void bulkDelete()}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-2 rounded-lg border border-error/20 px-3 py-1.5 text-xs font-bold uppercase text-error hover:bg-error/5 disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-lg">delete</span>
+                      {t('users.bulkDelete')}
+                    </button>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -748,9 +795,7 @@ export function UsersRolesPage() {
                   {filteredUsers.map((u) => (
                     <tr key={u.id} className="group transition-colors hover:bg-surface-container-low">
                       <td className="px-6 py-4">
-                        {canManageUsers &&
-                        canEditUserByHierarchy(currentUser, u) &&
-                        u.id !== currentUser?.id ? (
+                        {canOperateUser(u) && u.id !== currentUser?.id ? (
                           <input
                             type="checkbox"
                             checked={selected.has(u.id)}
@@ -808,7 +853,7 @@ export function UsersRolesPage() {
                         ) : null}
                       </td>
                       <td className="px-6 py-4 text-end">
-                        {canManageUsers && canEditUserByHierarchy(currentUser, u) ? (
+                        {canOperateUser(u) ? (
                           <div className="flex items-center justify-end gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                             {u.invitationPending ? (
                               <button
@@ -830,7 +875,7 @@ export function UsersRolesPage() {
                             >
                               <span className="material-symbols-outlined text-xl">edit</span>
                             </button>
-                            {canDeleteUserByHierarchy(currentUser, u) ? (
+                            {!operatorOnly && canDeleteUserByHierarchy(currentUser, u) ? (
                               <button
                                 type="button"
                                 onClick={() => void deleteUser(u)}
@@ -855,7 +900,7 @@ export function UsersRolesPage() {
                 {t('users.showingUsers', {
                   from: filteredUsers.length ? 1 : 0,
                   to: filteredUsers.length,
-                  total: users.length,
+                  total: visibleUsers.length,
                 })}
               </p>
             </div>
@@ -864,7 +909,7 @@ export function UsersRolesPage() {
           <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-4">
             <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
               <p className="mb-1 text-[10px] font-bold uppercase text-on-surface-variant">{t('users.statTotal')}</p>
-              <p className="text-2xl font-bold text-primary">{users.length}</p>
+              <p className="text-2xl font-bold text-primary">{visibleUsers.length}</p>
             </div>
             <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
               <p className="mb-1 text-[10px] font-bold uppercase text-on-surface-variant">{t('users.statActive')}</p>
@@ -872,7 +917,7 @@ export function UsersRolesPage() {
             </div>
             <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
               <p className="mb-1 text-[10px] font-bold uppercase text-on-surface-variant">{t('users.statRoles')}</p>
-              <p className="text-2xl font-bold text-on-surface">{roles.length}</p>
+              <p className="text-2xl font-bold text-on-surface">{visibleRoles.length}</p>
             </div>
             <div className="relative flex items-center justify-between overflow-hidden rounded-xl bg-primary-container p-4 text-on-primary-container md:col-span-1">
               <div className="relative z-10">
@@ -912,7 +957,7 @@ export function UsersRolesPage() {
             ) : null}
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {roles.map((r) => (
+            {visibleRoles.map((r) => (
               <div
                 key={r.id}
                 className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm"
@@ -938,7 +983,7 @@ export function UsersRolesPage() {
                     count: (r.permissions?.length ?? 0) + Object.keys(r.inheritedPermissions ?? {}).length,
                   })}
                 </p>
-                {canWriteRoles && canEditRole(r) ? (
+                {canEditRole(r) ? (
                   <div className="mt-auto flex gap-2 pt-2">
                     <button
                       type="button"
@@ -947,7 +992,7 @@ export function UsersRolesPage() {
                     >
                       {t('users.editRole')}
                     </button>
-                    {r.name !== 'ADMIN' ? (
+                    {canWriteRoles && r.name !== 'ADMIN' ? (
                       <button
                         type="button"
                         onClick={() => void deleteRole(r)}
@@ -967,7 +1012,7 @@ export function UsersRolesPage() {
       {tab === 'permissions' ? (
         <div>
           <p className="mb-4 text-sm text-on-surface-variant">
-            {canWriteRoles ? t('users.permissionEditHint') : t('users.permissionColHint')}
+            {canWriteRoles || operatorOnly ? t('users.permissionEditHint') : t('users.permissionColHint')}
             {' '}
             {t('users.permissionChainHint')}
           </p>
@@ -979,7 +1024,7 @@ export function UsersRolesPage() {
                   <th className="sticky left-0 bg-surface-container/30 px-4 py-3 text-xs font-bold uppercase text-on-surface-variant">
                     {t('users.permissionCol')}
                   </th>
-                  {roles.map((role) => (
+                  {visibleRoles.map((role) => (
                     <th
                       key={role.id}
                       className="px-3 py-3 text-center text-[10px] font-bold uppercase text-on-surface-variant"
@@ -990,7 +1035,17 @@ export function UsersRolesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/50">
-                {permissionsForDisplay().map((perm) => (
+                {permissionGroups().map((group) => (
+                  <Fragment key={group.id}>
+                    <tr>
+                      <td
+                        colSpan={visibleRoles.length + 1}
+                        className="bg-surface-container px-4 py-2 text-xs font-bold uppercase tracking-wide text-on-surface"
+                      >
+                        {t(group.labelKey)}
+                      </td>
+                    </tr>
+                    {group.permissions.map((perm) => (
                   <tr key={perm} className="group hover:bg-surface-container-low/50">
                     <td className="sticky left-0 bg-surface-container-lowest px-4 py-3 group-hover:bg-surface-container-low/50">
                       <p className="text-sm font-medium text-on-surface">{permissionLabel(perm, t)}</p>
@@ -998,7 +1053,7 @@ export function UsersRolesPage() {
                         <p className="mt-0.5 text-xs text-on-surface-variant">{permissionHint(perm, t)}</p>
                       ) : null}
                     </td>
-                    {roles.map((role) => {
+                    {visibleRoles.map((role) => {
                       const inheritedFrom = role.inheritedPermissions?.[perm];
                       const has = (role.permissions ?? []).includes(perm) || Boolean(inheritedFrom);
                       const busy = permSavingId === role.id;
@@ -1013,7 +1068,7 @@ export function UsersRolesPage() {
                           </td>
                         );
                       }
-                      if (!canWriteRoles || !canEditRole(role)) {
+                      if (!canEditRole(role)) {
                         return (
                           <td key={role.id} className="px-3 py-2 text-center">
                             {has ? (
@@ -1046,6 +1101,8 @@ export function UsersRolesPage() {
                       );
                     })}
                   </tr>
+                    ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -1140,28 +1197,7 @@ export function UsersRolesPage() {
                   autoComplete="off"
                 />
               </div>
-              {isCreate ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t('users.invitation.howTitle')}>
-                  {[true, false].map((inv) => (
-                    <button
-                      key={String(inv)}
-                      type="button"
-                      role="radio"
-                      aria-checked={inviteMode === inv}
-                      onClick={() => setInviteMode(inv)}
-                      className={`rounded-lg border p-3 text-left ${inviteMode === inv ? 'border-primary bg-primary/10' : 'border-outline-variant hover:bg-surface-container-low'}`}
-                    >
-                      <p className="text-sm font-semibold text-on-surface">
-                        {inv ? t('users.invitation.optionInvite') : t('users.invitation.optionPassword')}
-                      </p>
-                      <p className="text-[11px] text-on-surface-variant">
-                        {inv ? t('users.invitation.optionInviteHint') : t('users.invitation.optionPasswordHint')}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {(isCreate && !inviteMode) || (!isCreate && canEditCredentials) ? (
+              {!isCreate && canEditCredentials ? (
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
                     {isCreate ? t('users.password') : t('users.passwordOptional')}
@@ -1169,8 +1205,8 @@ export function UsersRolesPage() {
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
-                      required={isCreate && !inviteMode}
-                      minLength={isCreate && !inviteMode ? 8 : undefined}
+                      required={false}
+                      minLength={8}
                       value={password}
                       onChange={(ev) => setPassword(ev.target.value)}
                       className="w-full rounded-lg border border-outline-variant bg-surface p-3 pr-12 text-sm outline-none ring-primary focus:ring-2"
@@ -1238,6 +1274,7 @@ export function UsersRolesPage() {
                 <label className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
                   {t('users.selectDepartment')}
                 </label>
+                {canChooseDepartment ? (
                 <select
                   value={departmentId}
                   onChange={(ev) => setDepartmentId(ev.target.value)}
@@ -1250,6 +1287,11 @@ export function UsersRolesPage() {
                     </option>
                   ))}
                 </select>
+                ) : (
+                  <p className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
+                    {currentUser?.department?.name ?? t('users.deptNone')}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase text-on-surface-variant">
@@ -1353,7 +1395,12 @@ export function UsersRolesPage() {
                   {t('users.rolePermissionsLabel')} ({rolePerms.size})
                 </span>
                 <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-outline-variant p-2">
-                  {permissionsForDisplay().map((perm) => (
+                  {permissionGroups().map((group) => (
+                    <div key={group.id} className="pt-2 first:pt-0">
+                      <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">
+                        {t(group.labelKey)}
+                      </p>
+                      {group.permissions.map((perm) => (
                     <label
                       key={perm}
                       className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-container-low"
@@ -1373,6 +1420,8 @@ export function UsersRolesPage() {
                         ) : null}
                       </span>
                     </label>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </div>

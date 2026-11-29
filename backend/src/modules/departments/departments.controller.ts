@@ -21,7 +21,7 @@ export class DepartmentsController {
   }
 
   @Post()
-  @RequirePermissions('departments:write')
+  @RequirePermissions('departments:write_all')
   @ApiOperation({ summary: 'Crear departamento (solo admin)' })
   create(@Req() req: Request & { user: RequestUser }, @Body() dto: CreateDepartmentDto) {
     return this.departments.create(req.user, dto);
@@ -39,7 +39,7 @@ export class DepartmentsController {
   }
 
   @Delete(':id')
-  @RequirePermissions('departments:write')
+  @RequirePermissions('departments:write_all')
   @ApiOperation({ summary: 'Eliminar departamento (solo admin)' })
   remove(@Req() req: Request & { user: RequestUser }, @Param('id') id: string) {
     return this.departments.remove(req.user, id);

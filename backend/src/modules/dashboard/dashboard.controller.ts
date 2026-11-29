@@ -5,6 +5,7 @@ import { RequirePermissions } from '../../core/decorators/permissions.decorator'
 import type { Request } from 'express';
 import { RequestUser } from '../../core/strategies/jwt.strategy';
 import { TaskAccessService } from '../../core/security/task-access.service';
+import { isDepartmentBoundRole } from '../../core/security/role-chain';
 
 
 const PERIODS: DashboardPeriod[] = ['daily', 'weekly', 'monthly'];
@@ -28,10 +29,15 @@ export class DashboardController {
   ) {
     const p = PERIODS.includes(period as DashboardPeriod) ? (period as DashboardPeriod) : 'daily';
     const taskWhere = await this.access.dashboardWhereFor(req.user);
+    const scope = this.access.dashboardScope(req.user);
+    const teamIds = await this.access.dashboardTeamIds(req.user);
     return this.dashboard.summary(
       req.user.organizationId,
       p,
       taskWhere ? { userId: req.user.userId, taskWhere } : undefined,
+      scope,
+      teamIds,
+      scope === 'all' && isDepartmentBoundRole(req.user.role) ? req.user.departmentId : undefined,
     );
   }
 }

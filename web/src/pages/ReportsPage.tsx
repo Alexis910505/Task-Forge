@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
 import { apiFetch, apiJson } from '@/lib/api';
+import { userHasPermission } from '@/lib/rolePermissions';
 
 type WeeklyRow = { label: string; created: number; completed: number; target: number };
 
 type SlaDeptRow = {
   departmentId: string | null;
   departmentName: string;
-  successPercent: number;
+  successPercent: number | null;
   doneCount: number;
   lateCount: number;
   tasksTotal: number;
@@ -23,7 +25,7 @@ type UserRow = {
   tasksCompletedInPeriod: number;
   overdueOpen: number;
   avgCompletionHours: number | null;
-  slaPercent: number;
+  slaPercent: number | null;
 };
 
 type DeptVolumeRow = {
@@ -49,6 +51,7 @@ type Overview = {
     totalDone: number;
     totalLate: number;
   };
+  groupedBy?: 'teams' | 'departments';
 };
 
 type RangePreset = '7d' | '30d' | '90d';
@@ -95,10 +98,14 @@ function shortName(first: string, last: string): string {
 
 export function ReportsPage() {
   const { t, i18n } = useTranslation();
+  const { user } = useAuth();
+  const canExport = userHasPermission(user, 'reports:export');
   const locale = i18n.language ?? 'es';
   const [preset, setPreset] = useState<RangePreset>('30d');
   const [from, setFrom] = useState(() => rangeFromPreset('30d').from);
   const [to, setTo] = useState(() => rangeFromPreset('30d').to);
+  const [teamId, setTeamId] = useState('');
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -110,9 +117,16 @@ export function ReportsPage() {
     setTo(r.to);
   };
 
+  useEffect(() => {
+    void apiJson<{ id: string; name: string }[]>('/reports/teams').then((res) => {
+      if (res.ok && Array.isArray(res.data)) setTeams(res.data);
+    });
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     const qs = new URLSearchParams({ from, to });
+    if (teamId) qs.set('teamId', teamId);
     const res = await apiJson<Overview>(`/reports/overview?${qs}`);
     setLoading(false);
     if (!res.ok) {
@@ -122,7 +136,7 @@ export function ReportsPage() {
     }
     setError(null);
     setData(res.data ?? null);
-  }, [from, to, t]);
+  }, [from, to, teamId, t]);
 
   useEffect(() => {
     void load();
@@ -130,6 +144,7 @@ export function ReportsPage() {
 
   async function download(kind: 'pdf' | 'xlsx') {
     const qs = new URLSearchParams({ from, to });
+    if (teamId) qs.set('teamId', teamId);
     const path = kind === 'pdf' ? `/reports/export/pdf?${qs}` : `/reports/export/xlsx?${qs}`;
     const res = await apiFetch(path);
     if (!res.ok) {
@@ -156,6 +171,7 @@ export function ReportsPage() {
       }));
   }, [data?.byDepartment]);
 
+  const byTeams = data?.groupedBy === 'teams';
   const efficiencyBadge = data?.summary.efficiencyDeltaPercent;
   const efficiencyLabel =
     efficiencyBadge != null
@@ -168,6 +184,24 @@ export function ReportsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
+          {teams.length > 0 ? (
+            <label className="flex items-center gap-2 rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2">
+              <span className="material-symbols-outlined text-outline">groups</span>
+              <select
+                value={teamId}
+                onChange={(ev) => setTeamId(ev.target.value)}
+                aria-label={t('reports.teamFilter')}
+                className="border-0 bg-transparent text-xs font-bold text-on-surface-variant outline-none"
+              >
+                <option value="">{t('reports.allTeams')}</option>
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <div className="flex items-center gap-2 rounded-lg border border-outline-variant/30 bg-surface-container-low px-3 py-2">
             <span className="material-symbols-outlined text-outline">calendar_today</span>
             <input
@@ -210,14 +244,16 @@ export function ReportsPage() {
             ))}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void download('xlsx')}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary hover:opacity-90"
-        >
-          <span className="material-symbols-outlined text-xl">file_download</span>
-          {t('reports.exportReport')}
-        </button>
+        {canExport ? (
+          <button
+            type="button"
+            onClick={() => void download('xlsx')}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold uppercase text-on-primary hover:opacity-90"
+          >
+            <span className="material-symbols-outlined text-xl">file_download</span>
+            {t('reports.exportReport')}
+          </button>
+        ) : null}
       </div>
 
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -225,7 +261,9 @@ export function ReportsPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-on-surface md:text-3xl">
             {t('reports.performanceTitle')}
           </h1>
-          <p className="mt-1 text-sm text-on-surface-variant">{t('reports.performanceSubtitle')}</p>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            {byTeams ? t('reports.performanceSubtitleTeams') : t('reports.performanceSubtitle')}
+          </p>
           {data ? (
             <p className="mt-1 text-xs text-on-surface-variant/80">
               {formatRangeLabel(data.productivity.period.from, data.productivity.period.to, locale)}
@@ -292,7 +330,9 @@ export function ReportsPage() {
               </p>
             </div>
             {data.slaByDepartment.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">{t('reports.noDeptData')}</p>
+              <p className="text-sm text-on-surface-variant">
+                {byTeams ? t('reports.noTeamData') : t('reports.noDeptData')}
+              </p>
             ) : (
               <div className="space-y-6">
                 {data.slaByDepartment.slice(0, 6).map((d) => (
@@ -300,18 +340,24 @@ export function ReportsPage() {
                     <div className="flex justify-between text-xs font-bold text-on-surface">
                       <span className="truncate pe-2">{d.departmentName}</span>
                       <span className="shrink-0">
-                        {d.successPercent}% {t('reports.successSuffix')}
+                        {d.successPercent == null
+                          ? t('reports.noSla')
+                          : `${d.successPercent}% ${t('reports.successSuffix')}`}
                       </span>
                     </div>
                     <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-container-high">
-                      <div
-                        className="h-full bg-primary"
-                        style={{ width: `${Math.min(100, d.successPercent)}%` }}
-                      />
-                      <div
-                        className="h-full bg-error"
-                        style={{ width: `${Math.max(0, 100 - d.successPercent)}%` }}
-                      />
+                      {d.successPercent != null ? (
+                        <>
+                          <div
+                            className="h-full bg-primary"
+                            style={{ width: `${Math.min(100, d.successPercent)}%` }}
+                          />
+                          <div
+                            className="h-full bg-error"
+                            style={{ width: `${Math.max(0, 100 - d.successPercent)}%` }}
+                          />
+                        </>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -336,7 +382,9 @@ export function ReportsPage() {
           <section className="col-span-12 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 lg:col-span-5">
             <div className="mb-6 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-on-surface">{t('reports.tasksByDept')}</h2>
+                <h2 className="text-lg font-semibold text-on-surface">
+                  {byTeams ? t('reports.tasksByTeam') : t('reports.tasksByDept')}
+                </h2>
                 <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/70">
                   {t('reports.volumeDist')}
                 </p>
@@ -346,7 +394,9 @@ export function ReportsPage() {
               </span>
             </div>
             {deptVolumes.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">{t('reports.noDeptData')}</p>
+              <p className="text-sm text-on-surface-variant">
+                {byTeams ? t('reports.noTeamData') : t('reports.noDeptData')}
+              </p>
             ) : (
               <DeptTreemap items={deptVolumes} />
             )}
@@ -354,9 +404,11 @@ export function ReportsPage() {
 
           <section className="col-span-12 flex flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest lg:col-span-7">
             <div className="border-b border-outline-variant p-6">
-              <h2 className="text-lg font-semibold text-on-surface">{t('reports.techPerf')}</h2>
+              <h2 className="text-lg font-semibold text-on-surface">
+                {byTeams ? t('reports.workersTitle') : t('reports.techPerf')}
+              </h2>
               <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/70">
-                {t('reports.techPerfSubtitle')}
+                {byTeams ? t('reports.workersSubtitle') : t('reports.techPerfSubtitle')}
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -370,7 +422,7 @@ export function ReportsPage() {
                         {t('reports.technician')}
                       </th>
                       <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                        {t('reports.department')}
+                        {byTeams ? t('reports.team') : t('reports.department')}
                       </th>
                       <th className="px-6 py-4 text-center text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                         {t('reports.tasks')}
@@ -429,6 +481,8 @@ function ProductivityChart({ weeks }: { weeks: WeeklyRow[] }) {
 
   const current = weeks.map((w) => w.completed);
   const target = weeks.map((w) => w.target);
+  const hasCompleted = current.some((value) => value > 0);
+  const hasAssigned = target.some((value) => value > 0);
   const max = Math.max(...current, ...target, 1);
 
   const toPoints = (values: number[]) =>
@@ -470,26 +524,30 @@ function ProductivityChart({ weeks }: { weeks: WeeklyRow[] }) {
               className="text-on-surface/10"
             />
           ))}
-          {areaPath ? <path d={areaPath} fill="url(#reportsArea)" fillOpacity={0.15} /> : null}
-          <path
-            d={linePath(targetPts)}
-            fill="none"
-            stroke="#767587"
-            strokeWidth={2}
-            strokeDasharray="6 4"
-            strokeLinecap="round"
-          />
-          <path
-            d={linePath(currentPts)}
-            fill="none"
-            stroke="#4744e5"
-            strokeWidth={4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {currentPts.map((p, i) => (
-            <circle key={i} cx={p.x} cy={p.y} r={4} fill="#4744e5" />
-          ))}
+          {hasCompleted && areaPath ? <path d={areaPath} fill="url(#reportsArea)" fillOpacity={0.15} /> : null}
+          {hasAssigned ? (
+            <path
+              d={linePath(targetPts)}
+              fill="none"
+              stroke="#767587"
+              strokeWidth={2}
+              strokeDasharray="6 4"
+              strokeLinecap="round"
+            />
+          ) : null}
+          {hasCompleted ? (
+            <path
+              d={linePath(currentPts)}
+              fill="none"
+              stroke="#4744e5"
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+          {hasCompleted
+            ? currentPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill="#4744e5" />)
+            : null}
         </svg>
       </div>
       <div className="mt-4 flex justify-between px-4 text-xs font-bold uppercase text-on-surface-variant">
@@ -550,7 +608,10 @@ function DeptTreemap({
   );
 }
 
-function SlaBadge({ percent }: { percent: number }) {
+function SlaBadge({ percent }: { percent: number | null }) {
+  if (percent == null) {
+    return <span className="text-[10px] font-bold text-on-surface-variant">—</span>;
+  }
   const high = percent >= 95;
   return (
     <span

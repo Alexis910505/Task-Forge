@@ -6,6 +6,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { publicApiUrl, webAppUrl } from '../../core/config/app-urls';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuthService } from './auth.service';
+import { resolveMicrosoftCredentials, type MicrosoftCredentials } from './microsoft-config';
 
 export type MsPlatform = 'web' | 'mobile';
 
@@ -46,7 +47,7 @@ class MsError extends Error {
 @Injectable()
 export class MicrosoftAuthService {
   private readonly logger = new Logger(MicrosoftAuthService.name);
-  private jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+  private readonly jwksByTenant = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
   /** Códigos de un solo uso para pasar la sesión a la web o al móvil sin poner tokens en la URL. */
   private readonly handoffs = new Map<string, Handoff>();
 
@@ -57,24 +58,18 @@ export class MicrosoftAuthService {
     private readonly auth: AuthService,
   ) {}
 
+  async isEnabled(orgSlug?: string): Promise<boolean> {
+    if (orgSlug?.trim()) return Boolean(await resolveMicrosoftCredentials(this.prisma, this.config, orgSlug));
+    return Boolean(this.config.get<string>('MS_CLIENT_ID') && this.config.get<string>('MS_CLIENT_SECRET'));
+  }
+
+  /** Compatibilidad con llamadas que solo miran las variables del servidor. */
   get enabled(): boolean {
     return Boolean(this.config.get<string>('MS_CLIENT_ID') && this.config.get<string>('MS_CLIENT_SECRET'));
   }
 
   private get authority() {
     return (this.config.get<string>('MS_AUTHORITY') ?? 'https://login.microsoftonline.com').replace(/\/+$/, '');
-  }
-
-  /** `common` (cuentas de empresa y personales), `organizations`, o el id del directorio de la empresa. */
-  private get tenant() {
-    return this.config.get<string>('MS_TENANT') ?? 'common';
-  }
-
-  private get allowedTenants(): string[] {
-    return (this.config.get<string>('MS_ALLOWED_TENANTS') ?? '')
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
   }
 
   private get stateSecret() {
@@ -87,7 +82,8 @@ export class MicrosoftAuthService {
 
   /** URL de Microsoft a la que se envía al usuario. `nonce` se guarda también en una cookie. */
   async authorizeUrl(opts: { org: string; platform: MsPlatform; invite?: string; clientId?: string }, nonce: string) {
-    if (!this.enabled) throw new NotFoundException();
+    const creds = await resolveMicrosoftCredentials(this.prisma, this.config, opts.org);
+    if (!creds) throw new NotFoundException();
     let loginHint: string | undefined;
     if (opts.invite) {
       const invited = await this.prisma.user.findUnique({
@@ -101,7 +97,7 @@ export class MicrosoftAuthService {
       { secret: this.stateSecret, expiresIn: 600 },
     );
     const q = new URLSearchParams({
-      client_id: this.config.getOrThrow<string>('MS_CLIENT_ID'),
+      client_id: creds.clientId,
       response_type: 'code',
       response_mode: 'query',
       redirect_uri: this.redirectUri,
@@ -111,7 +107,7 @@ export class MicrosoftAuthService {
       // Con una sola cuenta en el equipo, Microsoft entra sin preguntar.
       ...(loginHint ? { login_hint: loginHint } : { prompt: 'select_account' }),
     });
-    return `${this.authority}/${this.tenant}/oauth2/v2.0/authorize?${q.toString()}`;
+    return `${this.authority}/${creds.tenant}/oauth2/v2.0/authorize?${q.toString()}`;
   }
 
   /** Procesa la vuelta de Microsoft y devuelve a dónde redirigir (web o app). */
@@ -128,8 +124,10 @@ export class MicrosoftAuthService {
       if (!q.code) throw new MsError('failed', 'sin código');
       if (!cookieNonce || cookieNonce !== claims.n) throw new MsError('session', 'cookie de estado ausente o distinta');
 
-      const idToken = await this.exchangeCode(q.code);
-      const p = await this.verifyIdToken(idToken, claims.n);
+      const creds = await resolveMicrosoftCredentials(this.prisma, this.config, claims.org);
+      if (!creds) throw new MsError('failed', 'Microsoft no está conectado');
+      const idToken = await this.exchangeCode(q.code, creds);
+      const p = await this.verifyIdToken(idToken, claims.n, creds);
       const userId = await this.resolveUser(p, claims);
       const code = crypto.randomBytes(24).toString('base64url');
       this.sweep();
@@ -167,13 +165,13 @@ export class MicrosoftAuthService {
     for (const [k, v] of this.handoffs) if (v.expires < now) this.handoffs.delete(k);
   }
 
-  private async exchangeCode(code: string): Promise<string> {
-    const res = await fetch(`${this.authority}/${this.tenant}/oauth2/v2.0/token`, {
+  private async exchangeCode(code: string, creds: MicrosoftCredentials): Promise<string> {
+    const res = await fetch(`${this.authority}/${creds.tenant}/oauth2/v2.0/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        client_id: this.config.getOrThrow<string>('MS_CLIENT_ID'),
-        client_secret: this.config.getOrThrow<string>('MS_CLIENT_SECRET'),
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
         grant_type: 'authorization_code',
         code,
         redirect_uri: this.redirectUri,
@@ -188,10 +186,15 @@ export class MicrosoftAuthService {
     return body.id_token;
   }
 
-  private async verifyIdToken(idToken: string, nonce: string) {
-    this.jwks ??= createRemoteJWKSet(new URL(`${this.authority}/${this.tenant}/discovery/v2.0/keys`));
-    const { payload } = await jwtVerify(idToken, this.jwks, {
-      audience: this.config.getOrThrow<string>('MS_CLIENT_ID'),
+  private async verifyIdToken(idToken: string, nonce: string, creds: MicrosoftCredentials) {
+    const jwksKey = `${this.authority}/${creds.tenant}`;
+    let jwks = this.jwksByTenant.get(jwksKey);
+    if (!jwks) {
+      jwks = createRemoteJWKSet(new URL(`${jwksKey}/discovery/v2.0/keys`));
+      this.jwksByTenant.set(jwksKey, jwks);
+    }
+    const { payload } = await jwtVerify(idToken, jwks, {
+      audience: creds.clientId,
       clockTolerance: 60,
     }).catch((e: unknown) => {
       throw new MsError('failed', `id_token inválido: ${String(e)}`);
@@ -207,7 +210,7 @@ export class MicrosoftAuthService {
     if (!p.tid || !p.oid) throw new MsError('failed', 'faltan tid/oid');
     // Multiinquilino: el emisor debe ser el directorio que firmó (tid).
     if (p.iss !== `${this.authority}/${p.tid}/v2.0`) throw new MsError('failed', `emisor inesperado ${p.iss}`);
-    const allowed = this.allowedTenants;
+    const allowed = creds.allowedTenants;
     if (allowed.length && !allowed.includes(p.tid.toLowerCase())) throw new MsError('tenant', p.tid);
     return p as typeof p & { tid: string; oid: string };
   }

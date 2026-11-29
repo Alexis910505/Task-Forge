@@ -8,6 +8,8 @@ import {
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
   ALL_PERMISSIONS,
+  canAssignRole,
+  canSeeRole,
   sanitizePermissions,
   SYSTEM_ROLE_NAMES,
   SYSTEM_ROLE_PERMISSIONS,
@@ -36,7 +38,7 @@ export class RolesService {
     return { permissions: ALL_PERMISSIONS };
   }
 
-  async findAll(organizationId: string) {
+  async findAll(organizationId: string, actor?: { role: string; permissions?: readonly string[] }) {
     const roles = await this.prisma.role.findMany({
       where: { organizationId },
       orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
@@ -52,7 +54,7 @@ export class RolesService {
     });
     // Cadena de mando: qué permisos recibe cada rol de los de debajo (y de cuál).
     const byName = new Map(roles.filter((r) => r.isSystem).map((r) => [r.name, r.permissions]));
-    return roles.map((r) => {
+    const mapped = roles.map((r) => {
       const inherited: Record<string, string> = {};
       if (r.isSystem) {
         for (const below of rolesBelow(r.name)) {
@@ -63,6 +65,8 @@ export class RolesService {
       }
       return { ...r, inheritedPermissions: inherited };
     });
+    if (!actor) return mapped;
+    return mapped.filter((r) => canSeeRole(actor, r.name));
   }
 
   async create(organizationId: string, dto: CreateRoleDto, actorRole?: string) {
@@ -101,9 +105,14 @@ export class RolesService {
     }
   }
 
-  async update(organizationId: string, id: string, dto: UpdateRoleDto, actorRole?: string) {
+  async update(
+    organizationId: string,
+    id: string,
+    dto: UpdateRoleDto,
+    actor?: { role: string; permissions?: readonly string[] },
+  ) {
     const role = await this.ensure(organizationId, id);
-    this.assertActorCanEdit(role, actorRole);
+    this.assertActorCanEdit(role, actor);
     const data: { name?: string; permissions?: string[] } = {};
 
     if (dto.name !== undefined) {
@@ -120,7 +129,7 @@ export class RolesService {
     if (dto.permissions !== undefined) {
       data.permissions = this.limitForActor(
         withInventoryPermissions(sanitizePermissions(dto.permissions)),
-        actorRole,
+        actor?.role,
       );
     }
 
@@ -145,7 +154,7 @@ export class RolesService {
 
   async remove(organizationId: string, id: string, actorRole?: string) {
     const role = await this.ensure(organizationId, id);
-    this.assertActorCanEdit(role, actorRole);
+    this.assertActorCanEdit(role, { role: actorRole ?? '' });
     if (role.name === 'ADMIN') {
       throw new BadRequestException(
         'El rol de administrador no se puede eliminar: la organización quedaría sin administración',
@@ -169,10 +178,19 @@ export class RolesService {
     }));
   }
 
-  /** IT solo gestiona roles personalizados; los de sistema son del Super Admin. */
-  private assertActorCanEdit(role: { isSystem: boolean }, actorRole?: string) {
-    if (actorRole === 'IT' && role.isSystem) {
-      throw new ForbiddenException('Los roles de fábrica solo los puede cambiar el Super Admin');
+  /** Nadie edita su propio rol ni uno por encima. Ver todos los roles no cambia eso. */
+  private assertActorCanEdit(
+    role: { name: string; isSystem: boolean },
+    actor?: { role: string; permissions?: readonly string[] },
+  ) {
+    if (!actor) {
+      throw new ForbiddenException('No puedes modificar este rol');
+    }
+    if (role.name === actor.role) {
+      throw new ForbiddenException('No puedes modificar tu propio rol');
+    }
+    if (!canAssignRole(actor.role, role.name)) {
+      throw new ForbiddenException('Solo puedes modificar los roles que están por debajo del tuyo');
     }
   }
 

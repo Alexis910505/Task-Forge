@@ -34,13 +34,13 @@ export type WeeklyOutputRow = {
 };
 
 export type SlaDepartmentRow = DepartmentPerformanceRow & {
-  successPercent: number;
+  successPercent: number | null;
   doneCount: number;
   lateCount: number;
 };
 
 export type UserPerformanceWithSla = UserPerformanceRow & {
-  slaPercent: number;
+  slaPercent: number | null;
 };
 
 @Injectable()
@@ -66,8 +66,92 @@ export class ReportsService {
     return { board: { organizationId } };
   }
 
-  async productivity(organizationId: string, range: ReportRange) {
-    const base = this.taskOrgFilter(organizationId);
+  /** Solo tareas asignadas a roles estrictamente por debajo. Nadie ve su rol ni los de arriba. */
+  private belowRoleFilter(belowRoles: string[] | null): Prisma.TaskWhereInput | null {
+    if (!belowRoles) return null;
+    if (!belowRoles.length) return { id: '__none__' };
+    return { assignee: { role: { name: { in: belowRoles } } } };
+  }
+
+  /** null = toda la empresa. Una lista = solo las tareas de esos equipos. */
+  private taskScopeFilter(
+    organizationId: string,
+    teamIds: string[] | null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Prisma.TaskWhereInput {
+    const parts: Prisma.TaskWhereInput[] = [this.taskOrgFilter(organizationId)];
+    const roleFilter = this.belowRoleFilter(belowRoles);
+    if (roleFilter) parts.push(roleFilter);
+    if (teamIds) {
+      if (!teamIds.length) parts.push({ id: '__none__' });
+      else {
+        parts.push({
+          OR: [
+            { assignee: { teamMembers: { some: { teamId: { in: teamIds } } } } },
+            { teams: { some: { teamId: { in: teamIds } } } },
+          ],
+        });
+      }
+    }
+    if (departmentId) {
+      parts.push({
+        OR: [
+          { board: { project: { departmentId } } },
+          { assignee: { departmentId } },
+          { teams: { some: { team: { departmentId } } } },
+        ],
+      });
+    }
+    return { AND: parts };
+  }
+
+  private teamSql(
+    teamIds: string[] | null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Prisma.Sql {
+    const roleSql = !belowRoles
+      ? Prisma.empty
+      : !belowRoles.length
+        ? Prisma.sql`AND FALSE`
+        : Prisma.sql`AND t."assigneeId" IN (
+            SELECT u.id FROM "User" u
+            INNER JOIN "Role" r ON r.id = u."roleId"
+            WHERE r.name IN (${Prisma.join(belowRoles)})
+          )`;
+    const deptSql = !departmentId
+      ? Prisma.empty
+      : Prisma.sql`AND (
+          t."boardId" IN (
+            SELECT b.id FROM "Board" b
+            INNER JOIN "Project" p ON p.id = b."projectId"
+            WHERE p."departmentId" = ${departmentId}
+          )
+          OR t."assigneeId" IN (SELECT id FROM "User" WHERE "departmentId" = ${departmentId})
+          OR t.id IN (
+            SELECT tt."taskId" FROM "TaskTeam" tt
+            INNER JOIN "Team" tm ON tm.id = tt."teamId"
+            WHERE tm."departmentId" = ${departmentId}
+          )
+        )`;
+    if (!teamIds) return Prisma.sql`${roleSql} ${deptSql}`;
+    if (!teamIds.length) return Prisma.sql`AND FALSE`;
+    const ids = Prisma.join(teamIds);
+    return Prisma.sql`${roleSql} ${deptSql} AND (
+      t."assigneeId" IN (SELECT "userId" FROM "TeamMember" WHERE "teamId" IN (${ids}))
+      OR t.id IN (SELECT "taskId" FROM "TaskTeam" WHERE "teamId" IN (${ids}))
+    )`;
+  }
+
+  async productivity(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ) {
+    const base = this.taskScopeFilter(organizationId, teamIds, belowRoles, departmentId);
     const [tasksCreated, tasksCompleted, distinctAssignees] = await Promise.all([
       this.prisma.task.count({
         where: { ...base, createdAt: { gte: range.from, lte: range.to } },
@@ -105,8 +189,14 @@ export class ReportsService {
     };
   }
 
-  async completedTasks(organizationId: string, range: ReportRange) {
-    const base = this.taskOrgFilter(organizationId);
+  async completedTasks(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ) {
+    const base = this.taskScopeFilter(organizationId, teamIds, belowRoles, departmentId);
     const [count, samples] = await Promise.all([
       this.prisma.task.count({
         where: {
@@ -140,7 +230,14 @@ export class ReportsService {
     };
   }
 
-  async averageCompletionHours(organizationId: string, range: ReportRange): Promise<number | null> {
+  async averageCompletionHours(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<number | null> {
+    const teamFilter = this.teamSql(teamIds, belowRoles, departmentId);
     const rows = await this.prisma.$queryRaw<{ avg: Prisma.Decimal | null }[]>`
       SELECT AVG(EXTRACT(EPOCH FROM (t."updatedAt" - t."createdAt")) / 3600.0) AS avg
       FROM "Task" t
@@ -149,6 +246,7 @@ export class ReportsService {
         AND t.status = 'COMPLETED'::"TaskStatus"
         AND t."updatedAt" >= ${range.from}
         AND t."updatedAt" <= ${range.to}
+        ${teamFilter}
     `;
     const v = rows[0]?.avg;
     if (v == null) {
@@ -158,8 +256,13 @@ export class ReportsService {
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
   }
 
-  async overdueTasks(organizationId: string) {
-    const base = this.taskOrgFilter(organizationId);
+  async overdueTasks(
+    organizationId: string,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ) {
+    const base = this.taskScopeFilter(organizationId, teamIds, belowRoles, departmentId);
     const now = new Date();
     const [count, items] = await Promise.all([
       this.prisma.task.count({
@@ -194,7 +297,38 @@ export class ReportsService {
     };
   }
 
-  async performanceByUser(organizationId: string, range: ReportRange): Promise<UserPerformanceRow[]> {
+  async performanceByUser(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<UserPerformanceRow[]> {
+    const memberFilter = teamIds
+      ? teamIds.length
+        ? Prisma.sql`AND u.id IN (SELECT "userId" FROM "TeamMember" WHERE "teamId" IN (${Prisma.join(teamIds)}))`
+        : Prisma.sql`AND FALSE`
+      : Prisma.empty;
+    const havingSql = teamIds ? Prisma.sql`TRUE` : Prisma.sql`COUNT(t.id) > 0`;
+    const orderSql = teamIds
+      ? Prisma.sql`u."lastName" ASC, u."firstName" ASC`
+      : Prisma.sql`tasks_completed DESC, u."lastName" ASC`;
+    const roleFilter = !belowRoles
+      ? Prisma.empty
+      : !belowRoles.length
+        ? Prisma.sql`AND FALSE`
+        : Prisma.sql`AND u."roleId" IN (
+            SELECT id FROM "Role"
+            WHERE name IN (${Prisma.join(belowRoles)}) AND "organizationId" = ${organizationId}
+          )`;
+    const teamNameSql = teamIds?.length
+      ? Prisma.sql`(
+          SELECT string_agg(tm.name, ', ' ORDER BY tm.name)
+          FROM "TeamMember" mem
+          INNER JOIN "Team" tm ON tm.id = mem."teamId"
+          WHERE mem."userId" = u.id AND tm.id IN (${Prisma.join(teamIds)})
+        )`
+      : Prisma.sql`d.name`;
     const rows = await this.prisma.$queryRaw<
       {
         user_id: string;
@@ -213,7 +347,7 @@ export class ReportsService {
         u."firstName" AS first_name,
         u."lastName" AS last_name,
         u.email AS email,
-        d.name AS department_name,
+        ${teamNameSql} AS department_name,
         COUNT(t.id)::bigint AS tasks_assigned,
         COUNT(t.id) FILTER (
           WHERE t.status = 'COMPLETED'::"TaskStatus"
@@ -244,9 +378,12 @@ export class ReportsService {
       WHERE u."organizationId" = ${organizationId}
         AND u."isActive" = true
         AND (t.id IS NULL OR b."organizationId" = ${organizationId})
+        ${memberFilter}
+        ${roleFilter}
+        ${departmentId ? Prisma.sql`AND u."departmentId" = ${departmentId}` : Prisma.empty}
       GROUP BY u.id, u."firstName", u."lastName", u.email, d.name
-      HAVING COUNT(t.id) > 0
-      ORDER BY tasks_completed DESC, u."lastName" ASC
+      HAVING ${havingSql}
+      ORDER BY ${orderSql}
     `;
 
     return rows.map((r) => ({
@@ -266,7 +403,18 @@ export class ReportsService {
   async performanceByDepartment(
     organizationId: string,
     range: ReportRange,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
   ): Promise<DepartmentPerformanceRow[]> {
+    const roleSql = !belowRoles
+      ? Prisma.empty
+      : !belowRoles.length
+        ? Prisma.sql`AND FALSE`
+        : Prisma.sql`AND t."assigneeId" IN (
+            SELECT u.id FROM "User" u
+            INNER JOIN "Role" r ON r.id = u."roleId"
+            WHERE r.name IN (${Prisma.join(belowRoles)}) AND r."organizationId" = ${organizationId}
+          )`;
     const rows = await this.prisma.$queryRaw<
       {
         department_id: string | null;
@@ -295,6 +443,8 @@ export class ReportsService {
       INNER JOIN "Project" p ON p.id = b."projectId"
       LEFT JOIN "Department" dep ON dep.id = p."departmentId"
       WHERE b."organizationId" = ${organizationId}
+        ${roleSql}
+        ${departmentId ? Prisma.sql`AND dep.id = ${departmentId}` : Prisma.empty}
       GROUP BY dep.id, dep.name
       ORDER BY tasks_completed DESC NULLS LAST
     `;
@@ -302,6 +452,68 @@ export class ReportsService {
     return rows.map((r) => ({
       departmentId: r.department_id,
       departmentName: r.department_name ?? 'Sin departamento',
+      tasksTotal: Number(r.tasks_total),
+      tasksCompletedInPeriod: Number(r.tasks_completed),
+      overdueOpen: Number(r.overdue_open),
+    }));
+  }
+
+  async performanceByTeam(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[],
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<DepartmentPerformanceRow[]> {
+    if (!teamIds.length) return [];
+    const ids = Prisma.join(teamIds);
+    const roleMatch = !belowRoles
+      ? Prisma.sql`TRUE`
+      : !belowRoles.length
+        ? Prisma.sql`FALSE`
+        : Prisma.sql`r.name IN (${Prisma.join(belowRoles)})`;
+    const rows = await this.prisma.$queryRaw<
+      {
+        department_id: string;
+        department_name: string;
+        tasks_total: bigint;
+        tasks_completed: bigint;
+        overdue_open: bigint;
+      }[]
+    >`
+      SELECT
+        tm.id AS department_id,
+        tm.name AS department_name,
+        COUNT(DISTINCT t.id)::bigint AS tasks_total,
+        COUNT(DISTINCT t.id) FILTER (
+          WHERE t.status = 'COMPLETED'::"TaskStatus"
+            AND t."updatedAt" >= ${range.from}
+            AND t."updatedAt" <= ${range.to}
+        )::bigint AS tasks_completed,
+        COUNT(DISTINCT t.id) FILTER (
+          WHERE t.status <> 'COMPLETED'::"TaskStatus"
+            AND t."dueDate" IS NOT NULL
+            AND t."dueDate" < NOW()
+        )::bigint AS overdue_open
+      FROM "Team" tm
+      LEFT JOIN "Task" t ON t."assigneeId" IN (
+        SELECT mem."userId"
+        FROM "TeamMember" mem
+        INNER JOIN "User" u ON u.id = mem."userId"
+        INNER JOIN "Role" r ON r.id = u."roleId"
+        WHERE mem."teamId" = tm.id
+          AND (${roleMatch})
+      )
+      LEFT JOIN "Board" b ON b.id = t."boardId" AND b."organizationId" = ${organizationId}
+      WHERE tm."organizationId" = ${organizationId}
+        AND tm.id IN (${ids})
+        AND (t.id IS NULL OR b.id IS NOT NULL)
+      GROUP BY tm.id, tm.name
+      ORDER BY tm.name ASC
+    `;
+    return rows.map((r) => ({
+      departmentId: r.department_id,
+      departmentName: r.department_name,
       tasksTotal: Number(r.tasks_total),
       tasksCompletedInPeriod: Number(r.tasks_completed),
       overdueOpen: Number(r.overdue_open),
@@ -317,14 +529,19 @@ export class ReportsService {
     return { from, to };
   }
 
-  async weeklyOutput(organizationId: string, range: ReportRange): Promise<WeeklyOutputRow[]> {
-    const base = this.taskOrgFilter(organizationId);
+  async weeklyOutput(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<WeeklyOutputRow[]> {
+    const base = this.taskScopeFilter(organizationId, teamIds, belowRoles, departmentId);
     const segmentCount = 5;
     const durationMs = range.to.getTime() - range.from.getTime();
     const segmentMs = Math.max(durationMs / segmentCount, 1);
 
     const buckets: WeeklyOutputRow[] = [];
-    let totalCreated = 0;
 
     for (let i = 0; i < segmentCount; i++) {
       const segFrom = new Date(range.from.getTime() + i * segmentMs);
@@ -333,7 +550,7 @@ export class ReportsService {
           ? range.to
           : new Date(range.from.getTime() + (i + 1) * segmentMs - 1);
 
-      const [created, completed] = await Promise.all([
+      const [created, completed, assigned] = await Promise.all([
         this.prisma.task.count({
           where: { ...base, createdAt: { gte: segFrom, lte: segTo } },
         }),
@@ -344,22 +561,24 @@ export class ReportsService {
             updatedAt: { gte: segFrom, lte: segTo },
           },
         }),
+        this.prisma.task.count({
+          where: {
+            ...base,
+            assigneeId: { not: null },
+            createdAt: { gte: segFrom, lte: segTo },
+          },
+        }),
       ]);
 
-      totalCreated += created;
       buckets.push({
         label: `WK ${i + 1}`,
         created,
         completed,
-        target: 0,
+        target: assigned,
       });
     }
 
-    const avgCreated = totalCreated / segmentCount;
-    return buckets.map((b, i) => ({
-      ...b,
-      target: Math.max(0, Math.round(avgCreated * (0.82 + i * 0.04))),
-    }));
+    return buckets;
   }
 
   private withSlaDepartments(rows: DepartmentPerformanceRow[]): SlaDepartmentRow[] {
@@ -367,7 +586,7 @@ export class ReportsService {
       const doneCount = d.tasksCompletedInPeriod;
       const lateCount = d.overdueOpen;
       const denom = doneCount + lateCount;
-      const successPercent = denom > 0 ? Math.round((doneCount / denom) * 1000) / 10 : 100;
+      const successPercent = denom > 0 ? Math.round((doneCount / denom) * 1000) / 10 : null;
       return { ...d, successPercent, doneCount, lateCount };
     });
   }
@@ -377,13 +596,20 @@ export class ReportsService {
       const done = u.tasksCompletedInPeriod;
       const late = u.overdueOpen;
       const denom = done + late;
-      const slaPercent = denom > 0 ? Math.round((done / denom) * 1000) / 10 : 100;
+      const slaPercent = denom > 0 ? Math.round((done / denom) * 1000) / 10 : null;
       return { ...u, slaPercent };
     });
   }
 
-  async overview(organizationId: string, range: ReportRange) {
+  async overview(
+    organizationId: string,
+    range: ReportRange,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ) {
     const prevRange = this.previousRange(range);
+    const groupedBy = teamIds ? 'teams' : 'departments';
     const [
       productivity,
       completed,
@@ -394,18 +620,20 @@ export class ReportsService {
       weeklyOutput,
       prevProductivity,
     ] = await Promise.all([
-      this.productivity(organizationId, range),
-      this.completedTasks(organizationId, range),
-      this.averageCompletionHours(organizationId, range),
-      this.overdueTasks(organizationId),
-      this.performanceByUser(organizationId, range),
-      this.performanceByDepartment(organizationId, range),
-      this.weeklyOutput(organizationId, range),
-      this.productivity(organizationId, prevRange),
+      this.productivity(organizationId, range, teamIds, belowRoles, departmentId),
+      this.completedTasks(organizationId, range, teamIds, belowRoles, departmentId),
+      this.averageCompletionHours(organizationId, range, teamIds, belowRoles, departmentId),
+      this.overdueTasks(organizationId, teamIds, belowRoles, departmentId),
+      this.performanceByUser(organizationId, range, teamIds, belowRoles, departmentId),
+      teamIds
+        ? this.performanceByTeam(organizationId, range, teamIds, belowRoles)
+        : this.performanceByDepartment(organizationId, range, belowRoles, departmentId),
+      this.weeklyOutput(organizationId, range, teamIds, belowRoles, departmentId),
+      this.productivity(organizationId, prevRange, teamIds, belowRoles, departmentId),
     ]);
 
     const slaByDepartment = this.withSlaDepartments(byDepartment);
-    const usersWithSla = this.withSlaUsers(byUser).slice(0, 5);
+    const usersWithSla = teamIds ? this.withSlaUsers(byUser) : this.withSlaUsers(byUser).slice(0, 5);
 
     const totalDone = slaByDepartment.reduce((s, d) => s + d.doneCount, 0);
     const totalLate = slaByDepartment.reduce((s, d) => s + d.lateCount, 0);
@@ -429,6 +657,7 @@ export class ReportsService {
       completedTasks: completed,
       averageCompletionHours: avgHours,
       overdueTasks: overdue,
+      groupedBy,
       byUser: usersWithSla,
       byDepartment,
       slaByDepartment,
@@ -442,8 +671,15 @@ export class ReportsService {
     };
   }
 
-  async buildPdfBuffer(organizationId: string, range: ReportRange, organizationName: string): Promise<Buffer> {
-    const data = await this.overview(organizationId, range);
+  async buildPdfBuffer(
+    organizationId: string,
+    range: ReportRange,
+    organizationName: string,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<Buffer> {
+    const data = await this.overview(organizationId, range, teamIds, belowRoles, departmentId);
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({ margin: 48, size: 'A4' });
       const chunks: Buffer[] = [];
@@ -490,8 +726,15 @@ export class ReportsService {
     });
   }
 
-  async buildExcelBuffer(organizationId: string, range: ReportRange, organizationName: string): Promise<Buffer> {
-    const data = await this.overview(organizationId, range);
+  async buildExcelBuffer(
+    organizationId: string,
+    range: ReportRange,
+    organizationName: string,
+    teamIds: string[] | null = null,
+    belowRoles: string[] | null = null,
+    departmentId: string | null = null,
+  ): Promise<Buffer> {
+    const data = await this.overview(organizationId, range, teamIds, belowRoles, departmentId);
     const wb = new ExcelJS.Workbook();
     wb.creator = 'TaskForge';
     wb.created = new Date();

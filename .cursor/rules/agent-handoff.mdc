@@ -1,0 +1,12 @@
+---
+description: Estado compartido entre Cursor y Claude para no repetir el contexto
+alwaysApply: true
+---
+
+# Continuidad entre Cursor y Claude
+
+El contexto vivo del trabajo está en `.cursor/agent-handoff.md`.
+
+- Al empezar un pedido sobre el producto, leer ese archivo antes de actuar.
+- Al cerrar un cambio o una decisión, actualizar ahí mismo: en curso, hecho, decisiones y siguiente. Dejar fuera secretos, contraseñas y tokens.
+- No despertar al otro agente ni enviarle mensajes. Solo uno trabaja a la vez; el archivo es el enlace.

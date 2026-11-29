@@ -40,6 +40,13 @@ export class BoardsService {
           orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }],
           include: {
             assignee: { select: { id: true, firstName: true, lastName: true, email: true } },
+            teams: {
+              select: {
+                scope: true,
+                team: { select: { id: true, name: true } },
+                members: { select: { user: { select: { id: true, firstName: true, lastName: true } } } },
+              },
+            },
             createdBy: { select: { id: true, firstName: true, lastName: true } },
             taskAssets: {
               include: {

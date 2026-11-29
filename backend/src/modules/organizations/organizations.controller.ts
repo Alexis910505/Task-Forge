@@ -23,6 +23,7 @@ import { PublicSignupGuard } from '../../core/guards/public-signup.guard';
 import { Public } from '../../core/decorators/public.decorator';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
 import { RequestUser } from '../../core/strategies/jwt.strategy';
+import { clientIp } from '../../core/security/org-policy';
 import {
   MAX_ORG_FAVICON_BYTES,
   MAX_ORG_LOGO_BYTES,
@@ -67,7 +68,7 @@ export class OrganizationsController {
     @Req() req: Request & { user: RequestUser },
     @Body() dto: UpdateOrganizationBrandingDto,
   ) {
-    return this.organizations.updateBranding(req.user.organizationId, dto);
+    return this.organizations.updateBranding(req.user.organizationId, dto, clientIp(req));
   }
 
   @Post('current/branding/:kind')

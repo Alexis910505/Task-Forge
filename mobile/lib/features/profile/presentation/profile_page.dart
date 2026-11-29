@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:task_forge_app/l10n/gen/app_localizations.dart';
 
 import '../../../core/layout/app_mobile_top_bar.dart';
+import '../../../core/security/user_permissions_provider.dart';
 import '../../../core/network/dio_provider.dart';
 import '../../../core/offline/offline_providers.dart';
 import '../../auth/application/auth_repository.dart';
@@ -122,7 +123,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final role = user?['role'];
     final roleName = role is Map ? '${role['name'] ?? ''}' : '';
 
-    final efficiency = _num(stats?['efficiencyPercent']) ?? 0.0;
+    final efficiency = _num(stats?['efficiencyPercent']);
     final tasksMonth = _num(stats?['tasksCompletedMonth'])?.round() ?? 0;
     final avgHours = _num(stats?['avgResolutionHours']);
     final trend = _num(stats?['monthTrendPercent']);
@@ -155,45 +156,49 @@ class _ProfilePageState extends State<ProfilePage> {
               department:
                   deptName.isNotEmpty ? deptName : l10n.profileNoDepartment,
               roleLabel: roleName.isNotEmpty ? _roleLabel(roleName, l10n) : '—',
-              onEditTap: () => context.go('/settings'),
+              onEditTap:
+                  canWriteOrganization() ? () => context.go('/settings') : null,
             ),
-            const SizedBox(height: 28),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  l10n.profilePerformanceTitle,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+            if (canReadReports()) ...[
+              const SizedBox(height: 28),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    l10n.profilePerformanceTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                Text(
-                  l10n.profileLast30Days,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: scheme.primary,
-                    letterSpacing: 0.3,
+                  Text(
+                    l10n.profileLast30Days,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                      letterSpacing: 0.3,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _PerformanceBento(
-              efficiency: efficiency,
-              trend: trend,
-              tasksDone: tasksMonth,
-              avgHours: avgHours,
-              l10n: l10n,
-            ),
-            const SizedBox(height: 28),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _PerformanceBento(
+                efficiency: efficiency,
+                trend: trend,
+                tasksDone: tasksMonth,
+                avgHours: avgHours,
+                l10n: l10n,
+              ),
+              const SizedBox(height: 28),
+            ],
             _ProfileActionGroup(
               items: [
-                _ProfileActionItem(
-                  icon: Icons.settings_outlined,
-                  label: l10n.profileMySettings,
-                  onTap: () => context.go('/settings'),
-                ),
+                if (canWriteOrganization())
+                  _ProfileActionItem(
+                    icon: Icons.settings_outlined,
+                    label: l10n.profileMySettings,
+                    onTap: () => context.go('/settings'),
+                  ),
                 _ProfileActionItem(
                   icon: Icons.help_outline,
                   label: l10n.profileHelpSupport,
@@ -253,14 +258,14 @@ class _ProfileHero extends StatelessWidget {
     required this.fullName,
     required this.department,
     required this.roleLabel,
-    required this.onEditTap,
+    this.onEditTap,
   });
 
   final String initials;
   final String fullName;
   final String department;
   final String roleLabel;
-  final VoidCallback onEditTap;
+  final VoidCallback? onEditTap;
 
   @override
   Widget build(BuildContext context) {
@@ -301,22 +306,23 @@ class _ProfileHero extends StatelessWidget {
                 ),
               ),
             ),
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Material(
-                color: scheme.primary,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onEditTap,
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Icon(Icons.edit, size: 16, color: Colors.white),
+            if (onEditTap != null)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Material(
+                  color: scheme.primary,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onEditTap,
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(Icons.edit, size: 16, color: Colors.white),
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -373,7 +379,7 @@ class _PerformanceBento extends StatelessWidget {
     required this.l10n,
   });
 
-  final double efficiency;
+  final double? efficiency;
   final double? trend;
   final int tasksDone;
   final double? avgHours;
@@ -425,7 +431,9 @@ class _PerformanceBento extends StatelessWidget {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Text(
-                    '${efficiency.toStringAsFixed(1)}%',
+                    efficiency == null
+                        ? '—'
+                        : '${efficiency!.toStringAsFixed(1)}%',
                     style: theme.textTheme.displaySmall?.copyWith(
                       fontWeight: FontWeight.w900,
                       height: 1,
@@ -443,18 +451,20 @@ class _PerformanceBento extends StatelessWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: (efficiency / 100).clamp(0.0, 1.0),
-                  minHeight: 6,
-                  backgroundColor: scheme.outlineVariant.withValues(
-                    alpha: 0.35,
+              if (efficiency != null) ...[
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: (efficiency! / 100).clamp(0.0, 1.0),
+                    minHeight: 6,
+                    backgroundColor: scheme.outlineVariant.withValues(
+                      alpha: 0.35,
+                    ),
+                    color: scheme.tertiary,
                   ),
-                  color: scheme.tertiary,
                 ),
-              ),
+              ],
             ],
           ),
         ),

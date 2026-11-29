@@ -16,7 +16,8 @@
     "settings": "Ajustes",
     "support": "Soporte",
     "logout": "Salir",
-    "routines": "Rutinas"
+    "routines": "Rutinas",
+    "stats": "Estadística"
   },
   "login": {
     "title": "Bienvenido",
@@ -26,7 +27,47 @@
     "signIn": "Entrar",
     "signingIn": "Entrando…",
     "emailPlaceholder": "tu@empresa.com",
-    "passwordPlaceholder": "••••••••"
+    "passwordPlaceholder": "••••••••",
+    "totp": "Código",
+    "totpPlaceholder": "6 dígitos",
+    "newPassword": "Nueva contraseña",
+    "enrollHint": "Copia esta clave en tu app de autenticación y confirma el código.",
+    "confirmCode": "Confirmar código",
+    "showPassword": "Ver contraseña",
+    "hidePassword": "Ocultar contraseña"
+  },
+  "stats": {
+    "title": "Estadística de la aplicación",
+    "subtitle": "Cifras de uso. Desde aquí no se gestiona la empresa.",
+    "users": "Personas",
+    "usersActive": "{{count}} activas",
+    "tasks": "Tareas",
+    "tasksOpen": "Abiertas",
+    "tasksDone": "Completadas",
+    "tasksOverdue": "Vencidas",
+    "projects": "Proyectos",
+    "teams": "Equipos",
+    "departments": "Departamentos",
+    "assets": "Activos",
+    "activity": "Actividad en 7 días",
+    "loadFailed": "No se pudieron cargar las cifras.",
+    "companyTitle": "Empresa",
+    "companyDesc": "Nombre, logo e icono. El resto de la empresa lo gestiona informática.",
+    "companyName": "Nombre",
+    "companyNameSaved": "Nombre guardado.",
+    "companyNameFailed": "No se pudo guardar el nombre.",
+    "itTitle": "Cuenta de informática",
+    "itDesc": "Se le envía un enlace. Ahí elige su contraseña y la cuenta queda lista.",
+    "itFirstName": "Nombre",
+    "itLastName": "Apellidos",
+    "itEmail": "Correo",
+    "itPassword": "Contraseña (mínimo 8)",
+    "itCreate": "Crear cuenta",
+    "itSaving": "Creando…",
+    "itCreated": "Cuenta creada. Ya puede entrar y gestionar la empresa.",
+    "itFailed": "No se pudo crear la cuenta. Revisa el correo y que la contraseña tenga al menos 8 caracteres.",
+    "itActive": "Activa",
+    "itInactive": "Inactiva"
   },
   "boot": {
     "loadingSession": "Cargando sesión…"
@@ -73,7 +114,10 @@
     "viewAllActivity": "Ver toda la actividad",
     "viewTask": "Ver tarea",
     "deptWorkloadTitle": "Carga de trabajo por departamento",
+    "teamWorkloadTitle": "Carga de trabajo por equipo",
     "noDepartments": "Crea departamentos para ver la carga por área.",
+    "noTeams": "No perteneces a ningún equipo.",
+    "teamMembers": "{{count}} personas en el equipo",
     "efficiency": "Eficiencia: {{value}}%",
     "loadCritical": "Capacidad crítica",
     "loadUnder": "Por debajo de capacidad",
@@ -87,7 +131,9 @@
       "COMPLETED": "Hecho"
     },
     "subtitleMine": "Tus tareas y tu actividad.",
-    "mineDataCaption": "Distribución de tus tareas por estado."
+    "subtitleTeam": "Tus tareas y las de quienes están en tus equipos.",
+    "mineDataCaption": "Distribución de tus tareas por estado.",
+    "teamDataCaption": "Tus tareas y las de tus equipos, por estado."
   },
   "common": {
     "loading": "Cargando…",
@@ -101,6 +147,7 @@
     "signOut": "Salir",
     "userFallback": "Usuario",
     "roleFallback": "Rol",
+    "department": "Departamento",
     "dashboard": "Panel",
     "bold": "Negrita",
     "italic": "Cursiva",
@@ -146,17 +193,47 @@
     "weeklyAnalyticsDesc": "Resumen de rendimiento de flota y activos.",
     "deploymentAlerts": "Alertas de despliegue",
     "deploymentAlertsDesc": "Cambios en el estado de despliegue del personal.",
+    "emailHow": "Las tareas de prioridad alta vencidas se revisan cada hora y el aviso llega a quien la tiene asignada. El resumen semanal sale los lunes a partir de las 8:00, hora de la empresa, a quien puede ver informes. El despliegue avisa al activar o desactivar a alguien y al entrar o salir de un equipo. Si el correo no está configurado en el servidor, el aviso queda dentro de TaskForge.",
     "ssoTitle": "Inicio de sesión único (SSO)",
-    "ssoDesc": "Exige autenticación SAML u OAuth para todos los miembros.",
-    "configureSso": "Configurar SSO",
-    "feature2fa": "2FA obligatorio",
-    "featureRotation": "Rotación 90 días",
-    "featureIp": "Lista blanca IP",
-    "securitySoon": "SSO e IP whitelisting estarán disponibles en una próxima versión.",
+    "ssoDesc": "Reglas de entrada de toda la empresa. El super admin sigue entrando con su contraseña.",
+    "requireMicrosoft": "Entrar solo con Microsoft",
+    "requireMicrosoftOn": "La contraseña deja de servir. Hay que usar el botón de Microsoft.",
+    "requireMicrosoftOff": "Todavía no hay una cuenta de Microsoft conectada.",
+    "microsoftConnectTitle": "Cuenta de Microsoft",
+    "microsoftConnectDesc": "Pega el id de aplicación y el secreto que creaste en Microsoft Entra. El botón «Entrar con Microsoft» usa esa cuenta. La contraseña de las personas la sigue comprobando Microsoft.",
+    "microsoftRedirect": "URI de redirección",
+    "microsoftClientId": "Id de aplicación",
+    "microsoftTenant": "Id de directorio",
+    "microsoftSecret": "Secreto de cliente",
+    "microsoftSecretKeep": "Déjalo vacío para conservar el secreto actual",
+    "microsoftConnected": "La web ya está conectada a esa cuenta de Microsoft.",
+    "microsoftDisconnected": "Todavía no está conectada.",
+    "microsoftSave": "Conectar",
+    "microsoftDisconnect": "Desconectar",
+    "feature2fa": "Código de autenticación obligatorio",
+    "feature2faDesc": "En el siguiente inicio, cada persona añade un código de 6 dígitos de una app de autenticación.",
+    "featureRotation": "Contraseña cada 90 días",
+    "featureRotationDesc": "Si la contraseña cumple 90 días, al entrar hay que elegir una nueva.",
+    "featureIp": "Redes permitidas",
+    "featureIpDesc": "Una IP o rango IPv4 por línea. Vacío significa cualquier red. Tu IP actual tiene que estar incluida.",
+    "myTotpTitle": "Tu código",
+    "myTotpOff": "Puedes activar un código de 6 dígitos para tu cuenta. Copia la clave en la app de autenticación y confirma.",
+    "myTotpOn": "Tu cuenta ya pide el código al entrar.",
+    "myTotpStart": "Generar clave",
+    "myTotpConfirm": "Confirmar",
+    "myTotpDisable": "Desactivar",
+    "totpInvalid": "El código o la contraseña no son válidos",
+    "saved": "Guardado",
     "apiTitle": "API y webhooks",
-    "apiDesc": "Genera claves para integrar TaskForge con tus sistemas.",
-    "generateKey": "Generar clave API",
-    "apiSoon": "Gestión de claves API próximamente.",
+    "apiDesc": "La clave actúa como la persona que la crea. Solo se muestra una vez.",
+    "generateKey": "Generar clave",
+    "keyName": "Nombre de la clave",
+    "revokeKey": "Revocar",
+    "webhooksTitle": "Webhooks",
+    "webhooksDesc": "Se avisa cuando una tarea de prioridad alta vence y cuando cambia el despliegue de alguien. La firma va en X-TaskForge-Signature.",
+    "addWebhook": "Añadir webhook",
+    "removeWebhook": "Quitar",
+    "secretOnce": "Cópialo ahora. No se vuelve a mostrar.",
     "language": "Idioma",
     "languageSectionDesc": "Elige inglés o español. Se guarda en este navegador.",
     "save": "Guardar",
@@ -181,24 +258,17 @@
     "department": "Departamento",
     "locationLabel": "Ubicación operativa",
     "locationReadonlyHint": "Se infiere de tus tareas con ubicación registrada.",
-    "editPreviewSkills": "Áreas de competencia",
-    "editPreviewSkillsHint": "Vista previa según tu departamento; no editable aquí.",
     "cancelEdit": "Cancelar",
     "saveProfile": "Guardar cambios",
     "saveFailed": "No se pudo guardar el perfil.",
     "tasksCompleted": "Tareas completadas",
     "efficiencyRating": "Índice de eficiencia",
+    "noEfficiency": "Sin tareas",
     "avgResolution": "Resolución prom.",
     "trendUp": "+{{value}}% este mes",
     "trendDown": "−{{value}}% este mes",
     "resolutionStable": "Estable vs mes anterior",
     "resolutionVariable": "Variable vs mes anterior",
-    "skillsTitle": "Habilidades y credenciales",
-    "noCredentials": "Completa más tareas para desbloquear credenciales.",
-    "credIsoTitle": "Auditor líder ISO 9001",
-    "credIsoSub": "Basado en volumen de cierre",
-    "credSigmaTitle": "Six Sigma Green Belt",
-    "credSigmaSub": "Credencial verificada",
     "activeTasksTitle": "Tareas activas asignadas",
     "activeTasksTotal": "Total: {{count}}",
     "noActiveTasks": "No tienes tareas abiertas asignadas.",
@@ -241,7 +311,9 @@
     "deleteProject": "Eliminar",
     "projectName": "Nombre del proyecto",
     "projectDescription": "Descripción (opcional)",
-    "projectDepartment": "Departamento (opcional)",
+    "projectDepartment": "Departamento",
+    "departmentRequired": "El proyecto tiene que pertenecer a un departamento.",
+    "projectDepartmentFixed": "Departamento",
     "createProject": "Crear proyecto",
     "saveProject": "Guardar",
     "saving": "Guardando…",
@@ -544,7 +616,14 @@
     "roleDeleteConfirm": "¿Eliminar el rol «{{name}}»?",
     "roleDeleteFailed": "No se pudo eliminar el rol.",
     "permissionCol": "Qué puede hacer",
-    "permissionColHint": "Cada fila describe una acción en la aplicación. La marca indica si el rol la tiene.",
+    "permissionGroups": {
+      "projects": "Proyectos",
+      "boards": "Listados",
+      "tasks": "Tareas",
+      "inventory": "Inventario",
+      "other": "Otros"
+    },
+    "permissionColHint": "Cada fila describe una acción. Están agrupadas por el apartado que modifican. La marca indica si el rol la tiene.",
     "permissionEditHint": "Pulsa un círculo para activar o desactivar un permiso en ese rol. Los cambios se guardan al instante.",
     "permissionLabels": {
       "organizations_read": {
@@ -553,7 +632,7 @@
       },
       "organizations_write": {
         "label": "Configurar la empresa",
-        "hint": "Cambiar ajustes generales de la cuenta"
+        "hint": "Sin esto no aparece Ajustes. Con esto cambia el nombre, la zona horaria, el logo y el resto de la configuración"
       },
       "users_read": {
         "label": "Ver usuarios",
@@ -563,21 +642,45 @@
         "label": "Gestionar usuarios",
         "hint": "Dar de alta, editar o quitar personas"
       },
+      "users_assign_roles": {
+        "label": "Asignar otros roles",
+        "hint": "Al crear un usuario puede elegir roles por debajo del suyo, no solo el de operario"
+      },
+      "users_manage_operators": {
+        "label": "Gestionar operarios",
+        "hint": "Puede crear usuarios operario y activarlos o desactivarlos"
+      },
+      "roles_read_all": {
+        "label": "Ver todos los roles",
+        "hint": "Sin esto solo ve los roles que están por debajo del suyo. Con esto ve todos, excepto el super admin: esa cuenta y ese rol solo los ve el propio super admin. Nunca puede editar el suyo ni los que están por encima: solo los de debajo"
+      },
       "departments_read": {
         "label": "Ver departamentos",
-        "hint": "Consultar las áreas o departamentos"
+        "hint": "Sin esto no aparece el apartado Departamentos. Márcalo en el rol si más adelante debe verlos"
       },
       "departments_write": {
         "label": "Gestionar departamentos",
-        "hint": "Crear, renombrar o eliminar departamentos"
+        "hint": "Edita su propio departamento. No crea ni elimina departamentos y no elige otro: el proyecto, el equipo y las personas quedan en el suyo"
+      },
+      "departments_write_all": {
+        "label": "Gestionar todos los departamentos",
+        "hint": "Crear, eliminar y editar cualquier departamento. Permite elegir el departamento de un proyecto, un equipo o una persona. Sin esto, solo gestiona el suyo"
       },
       "teams_read": {
         "label": "Ver equipos",
-        "hint": "Consultar los equipos de trabajo"
+        "hint": "Sin esto no aparece el apartado Equipos. Sin «Ver todos los equipos», solo ve los equipos a los que pertenece"
+      },
+      "teams_read_department": {
+        "label": "Ver los equipos de su departamento",
+        "hint": "Ve todos los equipos del departamento. Sin esto ve los equipos a los que pertenece y los que crea"
+      },
+      "teams_read_all": {
+        "label": "Ver todos los equipos",
+        "hint": "Ve los equipos de toda la empresa. Si no está marcado, manda el permiso del departamento"
       },
       "teams_write": {
         "label": "Gestionar equipos",
-        "hint": "Crear equipos y cambiar sus miembros"
+        "hint": "Crear, editar o eliminar equipos y cambiar sus miembros. Márcalo o desmárcalo según la empresa"
       },
       "projects_read": {
         "label": "Ver proyectos",
@@ -605,7 +708,7 @@
       },
       "tasks_assign": {
         "label": "Asignar tareas",
-        "hint": "Elegir quién debe hacer cada tarea"
+        "hint": "Sin esto, la tarea queda solo para quien la crea. Con esto puede asignarla a otra persona o dejarla para todos"
       },
       "comments_write": {
         "label": "Comentar en tareas",
@@ -629,7 +732,11 @@
       },
       "reports_read": {
         "label": "Ver informes",
-        "hint": "Consultar estadísticas y reportes"
+        "hint": "Consultar estadísticas y reportes de los roles por debajo del suyo. Nunca el propio rol ni los de arriba. Sin «Informe de toda la empresa», solo salen los equipos que puede ver. En el perfil, sin esto no aparecen eficiencia, tiempo medio ni habilidades"
+      },
+      "reports_read_all": {
+        "label": "Informe de toda la empresa",
+        "hint": "El informe abarca toda la empresa y se desglosa por departamento. Sin esto, solo muestra los equipos que puede ver"
       },
       "reports_export": {
         "label": "Descargar informes",
@@ -637,23 +744,39 @@
       },
       "assets_read": {
         "label": "Ver inventario",
-        "hint": "Consultar el inventario de activos"
+        "hint": "Sin esto no aparece el apartado Inventario. Con esto puede consultarlo, pero no cambiarlo"
       },
       "assets_write": {
         "label": "Gestionar inventario",
-        "hint": "Crear, editar y eliminar activos"
+        "hint": "Crear, editar y eliminar activos, categorías y estados. Márcalo en el rol si más adelante debe poder modificar el inventario"
+      },
+      "tasks_read_team": {
+        "label": "Ver las tareas de sus equipos",
+        "hint": "En el listado ve sus tareas y las de quienes están en sus equipos. Puede estar en uno o en varios"
+      },
+      "tasks_read_below": {
+        "label": "Ver las tareas de los roles de debajo",
+        "hint": "En el listado ve sus tareas y las asignadas a quienes tienen un rol por debajo del suyo, de todos los equipos. No ve las de su mismo rol ni las de roles por encima"
+      },
+      "tasks_read_department": {
+        "label": "Ver las tareas de su departamento",
+        "hint": "En el listado ve todas las tareas de su departamento: las de sus proyectos, las de su gente y las de sus equipos. No ve las de otros departamentos. Si está marcado «Ver tareas de otras personas», esa gana y ve toda la empresa"
       },
       "tasks_read_all": {
         "label": "Ver tareas de otras personas",
-        "hint": "Sin esto solo ve sus tareas, las «para todos» y las que creó"
+        "hint": "Ve las tareas de toda la empresa. Si no está marcado, manda «Ver las tareas de su departamento», luego las de los roles de debajo, luego las de sus equipos o, si tampoco, solo las suyas, las «para todos» y las que creó"
       },
       "tasks_edit_all": {
         "label": "Editar tareas ajenas",
         "hint": "Cambiar título, descripción, fecha o prioridad de tareas que no creó"
       },
+      "dashboard_read_team": {
+        "label": "Ver el trabajo de sus equipos",
+        "hint": "En Trabajo ve sus tareas y las de quienes están en los equipos a los que pertenece, desglosadas por equipo. Puede estar en uno o en varios"
+      },
       "dashboard_read_all": {
         "label": "Trabajo de toda la organización",
-        "hint": "Sin esto, en Trabajo solo ve sus propias tareas y números"
+        "hint": "Ve el Trabajo de toda la empresa. Si no está marcado, manda «Ver el trabajo de sus equipos» o, si tampoco, solo lo suyo"
       },
       "activity_read_all": {
         "label": "Actividad de toda la organización",
@@ -695,6 +818,9 @@
     "title": "Reportes",
     "performanceTitle": "Rendimiento operativo",
     "performanceSubtitle": "Auditoría de productividad y eficiencia de tu organización en el periodo seleccionado.",
+    "performanceSubtitleTeams": "Informe de todos los equipos que puedes ver, en el periodo seleccionado.",
+    "allTeams": "Todos los equipos",
+    "teamFilter": "Equipo",
     "exportReport": "Exportar informe",
     "preset": {
       "7d": "7 días",
@@ -707,21 +833,27 @@
     "productivityTitle": "Métricas de productividad",
     "productivitySubtitle": "Salida de tareas en el tiempo",
     "legendCurrent": "Actual",
-    "legendTarget": "Objetivo",
+    "legendTarget": "Asignadas",
     "noDeptData": "Aún no hay desglose por departamento.",
+    "noTeamData": "Aún no hay equipos para este informe.",
     "noUserData": "Sin rendimiento por usuario en este periodo.",
     "slaTitle": "Cumplimiento SLA",
     "slaSubtitle": "Completadas vs retrasadas",
     "successSuffix": "éxito",
+    "noSla": "Sin tareas",
     "done": "Hechas",
     "late": "Tarde",
     "tasksByDept": "Tareas por depto.",
+    "tasksByTeam": "Tareas por equipo",
     "volumeDist": "Distribución de volumen",
     "volumeHint": "Volumen según proyecto del tablero",
     "techPerf": "Rendimiento de técnicos",
     "techPerfSubtitle": "Top 5 mejores",
+    "workersTitle": "Trabajadores",
+    "workersSubtitle": "Personas de los equipos, de roles por debajo",
     "technician": "Técnico",
     "department": "Departamento",
+    "team": "Equipo",
     "tasks": "Tareas",
     "avgTime": "Tiempo prom.",
     "slaCol": "SLA"
@@ -780,6 +912,10 @@
     "teamPh": "Sector Norte A",
     "assignee": "Usuario asignado",
     "assigneePh": "Buscar usuarios…",
+    "assigneeSelf": "Yo",
+    "assigneeOwnHint": "Sin el permiso «Asignar tareas», la tarea queda solo para ti.",
+    "assigneeTeamHint": "Solo personas de los equipos en los que estás.",
+    "assigneeDepartmentHint": "Solo personas de tu departamento.",
     "dueDate": "Fecha límite",
     "dueDatePast": "La fecha límite no puede ser anterior a hoy.",
     "location": "Ubicación",
@@ -829,6 +965,7 @@
     "draftRestored": "Se restauró un borrador guardado.",
     "deptNone": "Sin departamento",
     "teamNone": "Sin equipo",
+    "teamMultiHint": "Si marcas uno o varios equipos, la tarea queda para todo el equipo. El jefe puede dejarla así o pasarla a uno o varios operarios. Si eliges un jefe de equipo, pasa lo mismo con todos sus equipos.",
     "suggestedEmpty": "No hay usuarios sugeridos para esta selección.",
     "fmtBold": "Negrita",
     "fmtItalic": "Cursiva",
@@ -882,6 +1019,9 @@
     "assignmentDetails": "Detalles de asignación",
     "assignedTo": "Asignado a",
     "forEveryone": "Para todos",
+    "wholeTeam": "Todo el equipo",
+    "keepWholeTeam": "Dejarla para todo el equipo",
+    "saveOperators": "Pasarla a los operarios marcados",
     "dueDate": "Fecha límite",
     "noDueDate": "Sin fecha",
     "project": "Proyecto",
@@ -955,7 +1095,7 @@
   },
   "routines": {
     "title": "Rutinas",
-    "subtitle": "Listas de pasos que se repiten ciertos días. Márcalos cada día para llevar tu racha y tu cumplimiento.",
+    "subtitle": "Tus listas de pasos. Solo tú las ves, sea cual sea tu rol.",
     "new": "Nueva rutina",
     "today": "Hoy",
     "todaySummary": "{{done}} de {{total}} rutinas completas · {{steps}}/{{stepsTotal}} pasos",

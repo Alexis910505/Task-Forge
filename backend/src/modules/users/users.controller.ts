@@ -5,7 +5,6 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
-import { Roles } from '../../core/decorators/roles.decorator';
 import type { Request } from 'express';
 import { RequestUser } from '../../core/strategies/jwt.strategy';
 
@@ -44,26 +43,36 @@ export class UsersController {
   @RequirePermissions('users:read')
   @ApiOperation({ summary: 'Listar usuarios' })
   findAll(@Req() req: Request & { user: RequestUser }) {
-    return this.users.findAll(req.user.organizationId);
+    return this.users.findAll(req.user.organizationId, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+      departmentId: req.user.departmentId,
+    });
   }
 
   @Get(':id')
   @RequirePermissions('users:read')
   @ApiOperation({ summary: 'Detalle de usuario' })
   findOne(@Req() req: Request & { user: RequestUser }, @Param('id') id: string) {
-    return this.users.findOne(req.user.organizationId, id);
+    return this.users.findOne(req.user.organizationId, id, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+    });
   }
 
   @Post()
-  @Roles('ADMIN', 'IT')
   @RequirePermissions('users:write')
-  @ApiOperation({ summary: 'Crear usuario (Super Admin o IT)' })
+  @ApiOperation({ summary: 'Crear usuario según el permiso de alta' })
   async create(@Req() req: Request & { user: RequestUser }, @Body() dto: CreateUserDto) {
     return this.users.create(
       req.user.organizationId,
       dto,
       await this.users.displayName(req.user.userId),
-      req.user.role,
+      {
+        role: req.user.role,
+        permissions: req.user.permissions,
+        departmentId: req.user.departmentId,
+      },
     );
   }
 
@@ -89,6 +98,8 @@ export class UsersController {
     return this.users.update(req.user.organizationId, id, dto, {
       userId: req.user.userId,
       role: req.user.role,
+      permissions: req.user.permissions,
+      departmentId: req.user.departmentId,
     });
   }
 
@@ -99,6 +110,7 @@ export class UsersController {
     return this.users.remove(req.user.organizationId, id, {
       userId: req.user.userId,
       role: req.user.role,
+      permissions: req.user.permissions,
     });
   }
 }

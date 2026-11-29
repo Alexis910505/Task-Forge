@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { Public } from '../../core/decorators/public.decorator';
 import { AcceptInvitationDto, MicrosoftExchangeDto, MicrosoftStartQueryDto } from './dto/sso.dto';
 import { InvitationsService } from './invitations.service';
+import { MailService } from '../../core/mail/mail.service';
 import { MicrosoftAuthService } from './microsoft-auth.service';
 
 const NONCE_COOKIE = 'tf_ms_nonce';
@@ -23,13 +24,18 @@ export class SsoController {
   constructor(
     private readonly microsoft: MicrosoftAuthService,
     private readonly invitations: InvitationsService,
+    private readonly mail: MailService,
   ) {}
 
   @Public()
   @Get('providers')
   @ApiOperation({ summary: 'Formas de entrar disponibles (para mostrar el botón de Microsoft)' })
-  providers() {
-    return { microsoft: this.microsoft.enabled };
+  providers(@Query('org') org?: string) {
+    return this.microsoft.isEnabled(org).then((microsoft) => ({
+      microsoft,
+      mail: this.mail.enabled,
+      redirectUri: this.microsoft.redirectUri,
+    }));
   }
 
   @Public()

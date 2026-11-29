@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
 import { apiFetch, apiJson } from '@/lib/api';
-import { profileSkills } from '@/lib/profileExtras';
 import { roleLabel } from '@/lib/roleLabels';
 
 type MeUser = {
@@ -91,7 +90,6 @@ export function EditProfilePage() {
   }
 
   const user = meta?.user;
-  const skills = profileSkills(user?.department?.name);
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-8 pb-24">
@@ -240,23 +238,6 @@ export function EditProfilePage() {
                     </div>
                   ) : null}
                 </dl>
-              </div>
-
-              <div className="rounded-xl border border-outline-variant bg-surface-container-low p-6">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">
-                  {t('profile.editPreviewSkills')}
-                </h3>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {skills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="rounded-full bg-surface-container-high px-3 py-1 text-xs font-bold text-on-surface"
-                    >
-                      {skill}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-4 text-xs text-on-surface-variant">{t('profile.editPreviewSkillsHint')}</p>
               </div>
             </aside>
           </div>

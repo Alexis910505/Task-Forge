@@ -23,6 +23,8 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   String? _error;
   bool _keepSignedIn = true;
+  bool _askTotp = false;
+  final _totp = TextEditingController();
   bool _microsoft = false;
 
   @override
@@ -100,6 +102,7 @@ class _LoginPageState extends State<LoginPage> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _totp.dispose();
     super.dispose();
   }
 
@@ -131,13 +134,18 @@ class _LoginPageState extends State<LoginPage> {
         organizationSlug: Env.organizationSlug,
         email: _email.text.trim(),
         password: _password.text,
+        totp: _askTotp ? _totp.text : null,
         persistSessionOnDisk: _keepSignedIn,
       );
       if (mounted) {
         context.go('/dashboard');
       }
     } catch (e) {
-      setState(() => _error = _formatLoginError(e, l10n));
+      final code = e is DioException && e.response?.data is Map ? e.response?.data['code'] : null;
+      setState(() {
+        if (code == 'totp_required' || code == 'totp_invalid') _askTotp = true;
+        _error = _formatLoginError(e, l10n);
+      });
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -244,6 +252,14 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           ),
                         ),
+                        if (_askTotp) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _totp,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(hintText: '000000'),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         CheckboxListTile(
                           value: _keepSignedIn,

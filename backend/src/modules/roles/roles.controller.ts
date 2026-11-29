@@ -25,7 +25,10 @@ export class RolesController {
   @RequirePermissions('users:read')
   @ApiOperation({ summary: 'Listar roles de la organización' })
   findAll(@Req() req: Request & { user: RequestUser }) {
-    return this.roles.findAll(req.user.organizationId);
+    return this.roles.findAll(req.user.organizationId, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+    });
   }
 
   @Post()
@@ -37,15 +40,17 @@ export class RolesController {
   }
 
   @Patch(':id')
-  @Roles('ADMIN', 'IT')
   @RequirePermissions('users:write')
-  @ApiOperation({ summary: 'Actualizar nombre o permisos del rol (solo administrador)' })
+  @ApiOperation({ summary: 'Actualizar nombre o permisos del rol' })
   update(
     @Req() req: Request & { user: RequestUser },
     @Param('id') id: string,
     @Body() dto: UpdateRoleDto,
   ) {
-    return this.roles.update(req.user.organizationId, id, dto, req.user.role);
+    return this.roles.update(req.user.organizationId, id, dto, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+    });
   }
 
   @Delete(':id')

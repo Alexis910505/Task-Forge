@@ -22,10 +22,11 @@ export function isAllowedBrandingFile(file: File, kind: OrgBrandingKind): boolea
 export async function uploadOrgBranding(
   kind: OrgBrandingKind,
   file: File,
+  path = `/organizations/current/branding/${kind}`,
 ): Promise<{ ok: boolean; status: number; message?: string }> {
   const form = new FormData();
   form.append('file', file);
-  const res = await apiFetch(`/organizations/current/branding/${kind}`, {
+  const res = await apiFetch(path, {
     method: 'POST',
     body: form,
   });

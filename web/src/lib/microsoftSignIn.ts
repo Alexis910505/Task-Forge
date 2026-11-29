@@ -11,7 +11,7 @@ export function useMicrosoftEnabled(): boolean {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let alive = true;
-    fetch(apiPath('/auth/providers'))
+    fetch(apiPath(`/auth/providers?org=${encodeURIComponent(ORGANIZATION_SLUG)}`))
       .then((r) => (r.ok ? r.json() : { microsoft: false }))
       .then((d: { microsoft?: boolean }) => alive && setEnabled(Boolean(d.microsoft)))
       .catch(() => undefined);

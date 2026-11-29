@@ -77,6 +77,8 @@ model Organization {
   assetStatuses   AssetStatusOption[]
   activityLogs    ActivityLog[]
   routines        Routine[]
+  apiKeys         ApiKey[]
+  webhooks        WebhookEndpoint[]
 }
 
 model Role {
@@ -119,12 +121,16 @@ model Team {
   name           String
   departmentId   String?
   department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdBy      User?        @relation("TeamCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   members        TeamMember[]
+  taskTeams      TaskTeam[]
 
   @@index([organizationId])
   @@index([departmentId])
+  @@index([createdById])
 }
 
 model TeamMember {
@@ -140,6 +146,35 @@ model TeamMember {
   @@index([userId])
 }
 
+enum TaskTeamScope {
+  ALL
+  PICKED
+}
+
+/// Tarea dada a un equipo. ALL = todo el equipo. PICKED = solo los operarios elegidos.
+model TaskTeam {
+  taskId  String
+  teamId  String
+  task    Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  team    Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  scope   TaskTeamScope   @default(ALL)
+  members TaskTeamMember[]
+
+  @@id([taskId, teamId])
+  @@index([teamId])
+}
+
+model TaskTeamMember {
+  taskId   String
+  teamId   String
+  userId   String
+  taskTeam TaskTeam @relation(fields: [taskId, teamId], references: [taskId, teamId], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, teamId, userId])
+  @@index([userId])
+}
+
 model User {
   id                String            @id @default(cuid())
   organizationId    String
@@ -152,6 +187,10 @@ model User {
   /// Invitación pendiente: hash del token del enlace y su caducidad.
   inviteTokenHash   String?           @unique
   inviteExpiresAt   DateTime?
+  /// Secreto TOTP (base32). Solo vale cuando totpEnabled es true.
+  totpSecret        String?
+  totpEnabled       Boolean           @default(false)
+  passwordChangedAt DateTime          @default(now())
   firstName         String
   lastName          String
   isActive          Boolean           @default(true)
@@ -163,6 +202,7 @@ model User {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   teamMembers       TeamMember[]
+  teamsCreated      Team[]            @relation("TeamCreatedBy")
   refreshTokens     RefreshToken[]
   tasksCreated      Task[]            @relation("TaskCreatedBy")
   tasksAssigned     Task[]            @relation("TaskAssignee")
@@ -176,6 +216,8 @@ model User {
   routinesOwned     Routine[]         @relation("RoutineOwner")
   routineAssigned   RoutineAssignee[]
   routineRuns       RoutineRun[]
+  taskTeamMembers   TaskTeamMember[]
+  apiKeys           ApiKey[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, microsoftOid])
@@ -263,6 +305,7 @@ model Task {
   attachments      Attachment[]
   activity         ActivityLog[]
   taskAssets       TaskAsset[]
+  teams            TaskTeam[]
 
   @@unique([seriesId, occurrence])
   @@index([boardId])
@@ -510,4 +553,35 @@ model RoutineRunCheck {
   checkedAt DateTime     @default(now())
 
   @@unique([runId, itemId])
+}
+
+/// Clave de integración. El secreto solo se muestra al crearla; aquí queda el hash.
+model ApiKey {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  prefix         String
+  keyHash        String       @unique
+  createdById    String
+  createdBy      User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+}
+
+/// Aviso saliente firmado. El secreto va cifrado para poder firmar cada envío.
+model WebhookEndpoint {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  url            String
+  secretSealed   String
+  createdById    String
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
 }

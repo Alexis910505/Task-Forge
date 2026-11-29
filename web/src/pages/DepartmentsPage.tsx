@@ -79,8 +79,8 @@ function managerInitials(manager: DepartmentRow['manager']): string {
 export function DepartmentsPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const canWrite = userHasPermission(user, 'departments:write');
-  const canCreateDepartment = (user?.role?.name === 'ADMIN' || user?.role?.name === 'IT') && canWrite;
+  const canWrite = userHasPermission(user, 'departments:write') || userHasPermission(user, 'departments:write_all');
+  const canCreateDepartment = userHasPermission(user, 'departments:write_all');
   const canManageManagers =
     userHasPermission(user, 'users:read') && userHasPermission(user, 'users:write');
   const canManageTeams =

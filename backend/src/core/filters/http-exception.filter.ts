@@ -30,6 +30,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_ERROR';
     let message: string | string[] = 'Error interno del servidor';
+    const extra: Record<string, string> = {};
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -37,10 +38,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof body === 'string') {
         message = body;
       } else if (typeof body === 'object' && body !== null && 'message' in body) {
-        const m = (body as { message?: string | string[] }).message;
-        message = m ?? message;
+        const record = body as { message?: string | string[]; code?: string };
+        message = record.message ?? message;
+        if (typeof record.code === 'string' && record.code.length > 0) code = record.code;
       }
-      code = status === HttpStatus.NOT_FOUND ? 'NOT_FOUND' : `HTTP_${status}`;
+      if (!code || code === 'INTERNAL_ERROR') {
+        code = status === HttpStatus.NOT_FOUND ? 'NOT_FOUND' : `HTTP_${status}`;
+      }
+      if (typeof body === 'object' && body !== null) {
+        for (const key of ['enrollToken', 'secret', 'otpauthUrl'] as const) {
+          const value = (body as Record<string, unknown>)[key];
+          if (typeof value === 'string') extra[key] = value;
+        }
+      }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       const mapped = this.mapPrismaKnown(exception);
       status = mapped.status;
@@ -79,7 +89,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       timestamp: new Date().toISOString(),
     };
 
-    response.status(status).json(payload);
+    response.status(status).json({ ...payload, ...extra });
   }
 
   private mapPrismaKnown(

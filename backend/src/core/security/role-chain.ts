@@ -6,6 +6,11 @@ import type { PrismaService } from '../prisma/prisma.service';
  */
 export const COMMAND_CHAIN = ['DEPT_HEAD', 'SUPERVISOR', 'TEAM_LEAD', 'WORKER'] as const;
 
+/** Jefe de departamento, supervisor, jefe de equipo y operario: solo ven su departamento. */
+export function isDepartmentBoundRole(role: string | undefined): boolean {
+  return !!role && (COMMAND_CHAIN as readonly string[]).includes(role);
+}
+
 /** Roles por debajo de este en la cadena (vacío si no está en la cadena). */
 export function rolesBelow(roleName: string): string[] {
   const i = (COMMAND_CHAIN as readonly string[]).indexOf(roleName);

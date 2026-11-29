@@ -233,6 +233,7 @@ class AuthController extends GetxController {
     required String organizationSlug,
     required String email,
     required String password,
+    String? totp,
     bool persistSessionOnDisk = true,
   }) async {
     isBootstrapping.value = true;
@@ -245,6 +246,7 @@ class AuthController extends GetxController {
           'organizationSlug': organizationSlug.trim().toLowerCase(),
           'email': email,
           'password': password,
+          if (totp != null && totp.trim().isNotEmpty) 'totp': totp.trim(),
           ...clientPayload,
         },
       );

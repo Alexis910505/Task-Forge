@@ -9,9 +9,11 @@ import { JwtRefreshStrategy } from '../../core/strategies/jwt-refresh.strategy';
 import { InvitationsService } from './invitations.service';
 import { MicrosoftAuthService } from './microsoft-auth.service';
 import { SsoController } from './sso.controller';
+import { IntegrationsModule } from '../integrations/integrations.module';
 
 @Module({
   imports: [
+    IntegrationsModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],

@@ -51,7 +51,7 @@ export class InvitationsService {
         org: user.organization.name,
         invitedBy,
         url,
-        microsoft: this.microsoft.enabled,
+        microsoft: await this.microsoft.isEnabled(user.organization.slug),
       }),
     );
     return { url, emailSent, expiresAt, mailConfigured: this.mail.enabled };
@@ -65,7 +65,7 @@ export class InvitationsService {
       firstName: user.firstName,
       organizationName: user.organization.name,
       organizationSlug: user.organization.slug,
-      microsoft: this.microsoft.enabled,
+      microsoft: await this.microsoft.isEnabled(user.organization.slug),
     };
   }
 

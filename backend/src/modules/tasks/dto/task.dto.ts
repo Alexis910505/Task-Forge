@@ -12,7 +12,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { TaskPriority, TaskRecurrence, TaskStatus } from '@prisma/client';
+import { TaskPriority, TaskRecurrence, TaskStatus, TaskTeamScope } from '@prisma/client';
 
 export class CreateTaskDto {
   @ApiPropertyOptional()
@@ -50,6 +50,13 @@ export class CreateTaskDto {
   @IsString()
   assigneeId?: string;
 
+  @ApiPropertyOptional({ description: 'Equipos a los que se asigna la tarea. Queda para todo el equipo.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  teamIds?: string[];
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -74,6 +81,19 @@ export class CreateTaskDto {
   @IsOptional()
   @IsEnum(TaskRecurrence)
   recurrence?: TaskRecurrence;
+}
+
+export class SetTaskTeamScopeDto {
+  @ApiPropertyOptional({ enum: TaskTeamScope })
+  @IsEnum(TaskTeamScope)
+  scope!: TaskTeamScope;
+
+  @ApiPropertyOptional({ description: 'Operarios del equipo cuando scope es PICKED' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  userIds?: string[];
 }
 
 export class UpdateTaskDto {

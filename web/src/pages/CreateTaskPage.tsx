@@ -61,10 +61,26 @@ export function CreateTaskPage() {
   const { t } = useTranslation();
   const { user: me } = useAuth();
   /**
-   * Sin «Asignar tareas» la persona solo crea tareas para sí misma (o «para todos»):
+   * Sin «Asignar tareas» la tarea queda solo para quien la crea:
    * su departamento viene fijo y solo elige entre sus propios equipos.
    */
   const ownScope = !userHasPermission(me, 'tasks:assign');
+  /** Asigna y ve las tareas de su departamento: solo personas de ese departamento. */
+  const assignDepartment =
+    userHasPermission(me, 'tasks:assign') &&
+    !userHasPermission(me, 'tasks:read_all') &&
+    userHasPermission(me, 'tasks:read_department');
+  /** Asigna, pero no ve las tareas de toda la empresa ni las de su departamento: solo personas de sus equipos. */
+  const assignTeamOnly =
+    userHasPermission(me, 'tasks:assign') &&
+    !userHasPermission(me, 'tasks:read_all') &&
+    !assignDepartment;
+  /** «Gestionar departamentos»: puede elegir otro. Si no, la tarea queda en el suyo. */
+  const canChooseDepartment = userHasPermission(me, 'departments:write_all');
+  /** Sin «Asignar tareas» ve el suyo fijo. Quien gestiona departamentos lo elige. El resto no ve el campo. */
+  const showDepartment = ownScope || canChooseDepartment;
+  const canReadDepartments = userHasPermission(me, 'departments:read');
+  const canReadTeams = userHasPermission(me, 'teams:read');
   const myDepartmentId = me?.department?.id ?? '';
   const navigate = useNavigate();
   const { taskId: editTaskId } = useParams<{ taskId?: string }>();
@@ -81,6 +97,7 @@ export function CreateTaskPage() {
   const [boardId, setBoardId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [teamId, setTeamId] = useState('');
+  const [teamIds, setTeamIds] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<string>('TODO');
@@ -106,8 +123,10 @@ export function CreateTaskPage() {
     const [pRes, uRes, dRes, tRes, taskRes] = await Promise.all([
       apiJson<ProjectRow[]>('/projects'),
       apiJson<AssigneeOption[]>('/users'),
-      apiJson<DeptRow[]>('/departments'),
-      apiJson<TeamRow[]>('/teams'),
+      canReadDepartments
+        ? apiJson<DeptRow[]>('/departments')
+        : Promise.resolve({ ok: true as const, data: [] as DeptRow[], status: 200 }),
+      apiJson<TeamRow[]>(canReadTeams ? '/teams' : '/teams/mine'),
       isEdit && editTaskId
         ? apiJson<TaskRow>(`/tasks/${editTaskId}`)
         : Promise.resolve({ ok: true as const, data: null as TaskRow | null, status: 200 }),
@@ -193,7 +212,7 @@ export function CreateTaskPage() {
         setDepartmentId(opts[0].project.departmentId);
       }
     }
-  }, [t, preferredBoardId, isEdit, editTaskId]);
+  }, [t, preferredBoardId, isEdit, editTaskId, canReadDepartments, canReadTeams]);
 
   useEffect(() => {
     void loadMeta();
@@ -212,26 +231,39 @@ export function CreateTaskPage() {
   );
 
   const filteredTeams = useMemo(() => {
-    if (ownScope) return myTeams;
+    if (ownScope || assignTeamOnly) return myTeams;
     if (!departmentId) return teams;
     return teams.filter((tm) => tm.departmentId === departmentId || !tm.departmentId);
-  }, [teams, departmentId, ownScope, myTeams]);
+  }, [teams, departmentId, ownScope, assignTeamOnly, myTeams]);
+
+  const assignableUsers = useMemo(() => {
+    if (assignDepartment && !teamIds.length) {
+      const dept = departmentId || myDepartmentId;
+      return users.filter((u) => u.department?.id === dept);
+    }
+    if (!assignTeamOnly && !teamIds.length) return users;
+    const pool = assignTeamOnly ? myTeams : filteredTeams;
+    const source = teamIds.length ? pool.filter((tm) => teamIds.includes(tm.id)) : pool;
+    const allowed = new Set(source.flatMap((tm) => tm.members.map((m) => m.user.id)));
+    return users.filter((u) => allowed.has(u.id));
+  }, [assignDepartment, assignTeamOnly, users, myTeams, filteredTeams, teamIds, departmentId, myDepartmentId]);
 
   const lockedProjectName = projects.find((p) => p.boards.some((b) => b.id === boardId))?.name ?? '';
 
   const suggestedUsers = useMemo(() => {
+    if (assignTeamOnly || assignDepartment) return assignableUsers.slice(0, 4);
     if (teamId) {
       const team = teams.find((tm) => tm.id === teamId);
       if (team?.members.length) {
         return team.members.map((m) => m.user).slice(0, 4);
       }
     }
-    if (departmentId) {
+    if (departmentId && !assignTeamOnly) {
       const matched = users.filter((u) => u.department?.id === departmentId);
       if (matched.length) return matched.slice(0, 4);
     }
-    return users.slice(0, 4);
-  }, [users, teams, teamId, departmentId]);
+    return assignableUsers.slice(0, 4);
+  }, [users, teams, teamId, departmentId, assignTeamOnly, assignDepartment, assignableUsers]);
 
   useEffect(() => {
     if (!departmentId || isEdit) return;
@@ -242,18 +274,30 @@ export function CreateTaskPage() {
   }, [departmentId, boardOptions, boardId, isEdit]);
 
   useEffect(() => {
-    if (!teamId || ownScope) return;
+    if (!teamId || ownScope || !canChooseDepartment) return;
     const team = teams.find((tm) => tm.id === teamId);
     if (team?.departmentId && team.departmentId !== departmentId) {
       setDepartmentId(team.departmentId);
     }
-  }, [teamId, teams, departmentId, ownScope]);
+  }, [teamId, teams, departmentId, ownScope, canChooseDepartment]);
 
   useEffect(() => {
-    if (!ownScope) return;
-    if (departmentId !== myDepartmentId) setDepartmentId(myDepartmentId);
+    if (!canChooseDepartment && departmentId !== myDepartmentId) setDepartmentId(myDepartmentId);
+  }, [canChooseDepartment, departmentId, myDepartmentId]);
+
+  useEffect(() => {
+    if (!ownScope && !assignTeamOnly) return;
     if (teamId && !myTeams.some((tm) => tm.id === teamId)) setTeamId('');
-  }, [ownScope, departmentId, myDepartmentId, teamId, myTeams]);
+    setTeamIds((cur) => {
+      const next = cur.filter((id) => myTeams.some((tm) => tm.id === id));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [ownScope, assignTeamOnly, teamId, myTeams]);
+
+  useEffect(() => {
+    if (!(assignTeamOnly || assignDepartment) || !assigneeId) return;
+    if (!assignableUsers.some((u) => u.id === assigneeId)) setAssigneeId('');
+  }, [assignTeamOnly, assignDepartment, assigneeId, assignableUsers]);
 
   async function uploadPendingFiles(taskId: string): Promise<string | null> {
     if (pendingAttachments.length === 0) return null;
@@ -282,6 +326,7 @@ export function CreateTaskPage() {
           title,
           parentTaskId,
           boardId: boardIdForSubtasks,
+          ...(ownScope && me?.id ? { assigneeId: me.id } : {}),
         }),
       });
       if (!res.ok) {
@@ -329,6 +374,8 @@ export function CreateTaskPage() {
       setError(t('createTask.dueDatePast'));
       return;
     }
+    const resolvedAssigneeId = ownScope ? (me?.id ?? '') : assigneeId;
+
     setSubmitting(true);
     setError(null);
 
@@ -340,7 +387,7 @@ export function CreateTaskPage() {
           description: description.trim() || '',
           status,
           priority,
-          assigneeId: assigneeId || '',
+          ...(ownScope ? {} : { assigneeId: resolvedAssigneeId || '' }),
           location: location.trim() || '',
           dueDate: localDateInputToApiIso(dueDate),
           ...(isSubtaskEdit ? {} : { recurrence: recurrence || null }),
@@ -378,7 +425,8 @@ export function CreateTaskPage() {
         description: description.trim() || undefined,
         boardId,
         priority,
-        assigneeId: assigneeId || undefined,
+        assigneeId: resolvedAssigneeId || undefined,
+        teamIds: !ownScope && teamIds.length ? teamIds : undefined,
         location: location.trim() || undefined,
         dueDate: localDateInputToApiIso(dueDate),
         recurrence: recurrence || undefined,
@@ -490,7 +538,7 @@ export function CreateTaskPage() {
                     const id = ev.target.value;
                     setBoardId(id);
                     const proj = projects.find((p) => p.boards.some((b) => b.id === id));
-                    if (proj?.departmentId) setDepartmentId(proj.departmentId);
+                    if (canChooseDepartment && proj?.departmentId) setDepartmentId(proj.departmentId);
                   }}
                   className="w-full rounded-lg border border-outline-variant bg-surface p-3 text-sm outline-none ring-primary focus:ring-2"
                   required
@@ -596,11 +644,12 @@ export function CreateTaskPage() {
             ) : null}
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {showDepartment ? (
               <div>
                 <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                   {t('createTask.department')}
                 </label>
-                {ownScope ? (
+                {!canChooseDepartment ? (
                   <p className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm font-semibold text-on-surface">
                     {me?.department?.name ?? t('createTask.deptNone')}
                   </p>
@@ -611,6 +660,7 @@ export function CreateTaskPage() {
                     onChange={(ev) => {
                       setDepartmentId(ev.target.value);
                       setTeamId('');
+                      setTeamIds([]);
                     }}
                     className="w-full appearance-none rounded-lg border border-outline-variant bg-surface p-3 pe-10 text-sm outline-none ring-primary focus:ring-2"
                   >
@@ -626,38 +676,89 @@ export function CreateTaskPage() {
                   </span>
                 </div>
                 )}
-                {ownScope ? (
+                {!canChooseDepartment ? (
                   <p className="mt-1 text-[11px] text-on-surface-variant">{t('createTask.deptOwnHint')}</p>
                 ) : null}
               </div>
+              ) : null}
               <div>
                 <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                   {t('createTask.team')}
                 </label>
-                <div className="relative">
-                  <select
-                    value={teamId}
-                    onChange={(ev) => setTeamId(ev.target.value)}
-                    className="w-full appearance-none rounded-lg border border-outline-variant bg-surface p-3 pe-10 text-sm outline-none ring-primary focus:ring-2"
-                  >
-                    <option value="">{t('createTask.teamNone')}</option>
-                    {filteredTeams.map((tm) => (
-                      <option key={tm.id} value={tm.id}>
-                        {tm.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="material-symbols-outlined pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-on-surface-variant">
-                    expand_more
-                  </span>
-                </div>
+                {ownScope ? (
+                  <div className="relative">
+                    <select
+                      value={teamId}
+                      onChange={(ev) => setTeamId(ev.target.value)}
+                      className="w-full appearance-none rounded-lg border border-outline-variant bg-surface p-3 pe-10 text-sm outline-none ring-primary focus:ring-2"
+                    >
+                      <option value="">{t('createTask.teamNone')}</option>
+                      {filteredTeams.map((tm) => (
+                        <option key={tm.id} value={tm.id}>
+                          {tm.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="material-symbols-outlined pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-on-surface-variant">
+                      expand_more
+                    </span>
+                  </div>
+                ) : (
+                  <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-outline-variant bg-surface p-3">
+                    {filteredTeams.length ? (
+                      filteredTeams.map((tm) => (
+                        <label key={tm.id} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={teamIds.includes(tm.id)}
+                            onChange={() => {
+                              setTeamIds((cur) => {
+                                const next = cur.includes(tm.id)
+                                  ? cur.filter((id) => id !== tm.id)
+                                  : [...cur, tm.id];
+                                setTeamId(next[0] ?? '');
+                                return next;
+                              });
+                            }}
+                          />
+                          <span>{tm.name}</span>
+                        </label>
+                      ))
+                    ) : (
+                      <p className="text-sm text-on-surface-variant">{t('createTask.teamNone')}</p>
+                    )}
+                  </div>
+                )}
+                {!ownScope ? (
+                  <p className="mt-1 text-[11px] text-on-surface-variant">{t('createTask.teamMultiHint')}</p>
+                ) : null}
                 {ownScope ? (
                   <p className="mt-1 text-[11px] text-on-surface-variant">
                     {myTeams.length ? t('createTask.teamOwnHint') : t('createTask.teamOwnNone')}
                   </p>
                 ) : null}
               </div>
-              <AssigneeSearch users={users} value={assigneeId} onChange={setAssigneeId} />
+              {ownScope ? (
+                <div>
+                  <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+                    {t('createTask.assignee')}
+                  </label>
+                  <p className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm font-semibold text-on-surface">
+                    {isEdit && !assigneeId ? t('createTask.assigneeNone') : t('createTask.assigneeSelf')}
+                  </p>
+                  <p className="mt-1 text-[11px] text-on-surface-variant">{t('createTask.assigneeOwnHint')}</p>
+                </div>
+              ) : (
+                <div>
+                  <AssigneeSearch users={assignableUsers} value={assigneeId} onChange={setAssigneeId} />
+                  {assignTeamOnly ? (
+                    <p className="mt-1 text-[11px] text-on-surface-variant">{t('createTask.assigneeTeamHint')}</p>
+                  ) : null}
+                  {assignDepartment && !teamIds.length ? (
+                    <p className="mt-1 text-[11px] text-on-surface-variant">{t('createTask.assigneeDepartmentHint')}</p>
+                  ) : null}
+                </div>
+              )}
               <div>
                 <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                   {t('createTask.dueDate')}
@@ -754,7 +855,7 @@ export function CreateTaskPage() {
         </div>
       </form>
 
-      {!isEdit ? (
+      {!isEdit && !ownScope ? (
         <div className="mx-auto mt-8 grid max-w-[1000px] grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="flex gap-4 rounded-xl border border-outline-variant bg-secondary-container/15 p-6">
             <span className="material-symbols-outlined shrink-0 text-3xl text-primary">info</span>

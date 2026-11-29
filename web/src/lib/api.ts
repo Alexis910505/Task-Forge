@@ -121,6 +121,8 @@ async function tryRefresh(): Promise<boolean> {
 
 export const AUTH_EXPIRED_EVENT = 'tf:auth-expired';
 export const API_UNREACHABLE_EVENT = 'tf:api-unreachable';
+/** El servidor rechazó la petición: los permisos de la sesión pueden haber cambiado. */
+export const PERMISSIONS_STALE_EVENT = 'tf:permissions-stale';
 
 /** Sesión realmente inválida (refresh rechazado): borrar tokens y volver a login. */
 function notifyAuthExpired(): void {
@@ -134,6 +136,12 @@ function notifyAuthExpired(): void {
 function notifyApiUnreachable(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(API_UNREACHABLE_EVENT));
+  }
+}
+
+function notifyPermissionsStale(method: string, path: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PERMISSIONS_STALE_EVENT, { detail: { method, path } }));
   }
 }
 
@@ -189,6 +197,13 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   // Proxy/API caído (Vite 502, etc.): sin backend usable → login sin borrar tokens.
   if (res.status === 502 || res.status === 503 || res.status === 504) {
     notifyApiUnreachable();
+  }
+  if (
+    res.status === 403 &&
+    path !== '/users/me' &&
+    !path.startsWith('/auth/')
+  ) {
+    notifyPermissionsStale((init.method ?? 'GET').toUpperCase(), path);
   }
   return res;
 }

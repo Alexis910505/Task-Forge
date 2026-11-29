@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, ValidateIf } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class UpdateProjectDto {
   @ApiPropertyOptional()
@@ -12,9 +12,9 @@ export class UpdateProjectDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional()
   @IsOptional()
-  @ValidateIf((_, v) => v !== null)
   @IsString()
-  departmentId?: string | null;
+  @IsNotEmpty()
+  departmentId?: string;
 }

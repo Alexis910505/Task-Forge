@@ -35,7 +35,7 @@ Hace falta registrar Task Forge en el Microsoft de la empresa (Microsoft Entra I
    - **Id. de directorio (inquilino)** → será `MS_TENANT` si elegiste «Solo este directorio»
 4. En **Certificados y secretos → Nuevo secreto de cliente**, ponle una duración (máximo 24 meses) y copia el **Valor**, no el «Id. de secreto». Será `MS_CLIENT_SECRET`.
    - Apunta la fecha de caducidad: antes de que llegue hay que crear uno nuevo y cambiarlo en Render.
-5. En Render, abre `taskforge-api` → **Environment** y pon:
+5. Esos tres datos se pegan en **Ajustes → Seguridad → Cuenta de Microsoft** (quien tiene «Configurar la empresa», normalmente informática). También se pueden poner como variables en el servidor, si se prefiere no dejarlos en la pantalla:
 
    | Variable | Valor |
    | --- | --- |

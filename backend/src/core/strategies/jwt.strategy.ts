@@ -2,7 +2,9 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
+import { clientIp, ipAllowed, readSecuritySettings } from '../security/org-policy';
 import { effectivePermissions } from '../security/role-chain';
 
 export type RequestUser = {
@@ -34,10 +36,11 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      passReqToCallback: true,
     });
   }
 
-  async validate(payload: JwtPayload): Promise<RequestUser> {
+  async validate(req: Request, payload: JwtPayload): Promise<RequestUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       include: {
@@ -54,6 +57,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
     if (user.organization.slug !== payload.organizationSlug) {
       throw new UnauthorizedException();
+    }
+    if (
+      user.role.name !== 'ADMIN' &&
+      !ipAllowed(readSecuritySettings(user.organization.settings).ipAllowlist, clientIp(req))
+    ) {
+      throw new UnauthorizedException('Esta red no está autorizada');
     }
     return {
       userId: user.id,

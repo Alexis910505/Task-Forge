@@ -1,11 +1,16 @@
 import { ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
+import type { Request } from 'express';
+import { IntegrationsService } from '../../modules/integrations/integrations.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  constructor(private reflector: Reflector) {
+  constructor(
+    private reflector: Reflector,
+    private readonly integrations: IntegrationsService,
+  ) {
     super();
   }
 
@@ -16,6 +21,14 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
     if (isPublic) {
       return true;
+    }
+    const req = context.switchToHttp().getRequest<Request>();
+    const header = req.headers.authorization ?? '';
+    if (header.startsWith('Bearer tfk_')) {
+      return this.integrations.authenticate(header.slice('Bearer '.length), req).then((user) => {
+        req.user = user;
+        return true;
+      });
     }
     return super.canActivate(context) as boolean | Promise<boolean>;
   }
