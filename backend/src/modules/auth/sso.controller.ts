@@ -2,10 +2,10 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import * as crypto from 'crypto';
 import type { Request, Response } from 'express';
+import { mailLanguage } from '../../core/mail/mail-templates';
 import { Public } from '../../core/decorators/public.decorator';
-import { AcceptInvitationDto, MicrosoftExchangeDto, MicrosoftStartQueryDto } from './dto/sso.dto';
+import { AcceptInvitationDto, ForgotPasswordDto, MicrosoftExchangeDto, MicrosoftStartQueryDto } from './dto/sso.dto';
 import { InvitationsService } from './invitations.service';
-import { MailService } from '../../core/mail/mail.service';
 import { MicrosoftAuthService } from './microsoft-auth.service';
 
 const NONCE_COOKIE = 'tf_ms_nonce';
@@ -24,7 +24,6 @@ export class SsoController {
   constructor(
     private readonly microsoft: MicrosoftAuthService,
     private readonly invitations: InvitationsService,
-    private readonly mail: MailService,
   ) {}
 
   @Public()
@@ -33,7 +32,7 @@ export class SsoController {
   providers(@Query('org') org?: string) {
     return this.microsoft.isEnabled(org).then((microsoft) => ({
       microsoft,
-      mail: this.mail.enabled,
+      mail: false,
       redirectUri: this.microsoft.redirectUri,
     }));
   }
@@ -76,6 +75,14 @@ export class SsoController {
   @ApiOperation({ summary: 'Cambiar el código de un solo uso por la sesión' })
   microsoftExchange(@Body() dto: MicrosoftExchangeDto) {
     return this.microsoft.exchangeHandoff(dto.code);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @ApiOperation({ summary: 'Pedir un enlace para elegir una contraseña nueva' })
+  forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    const lang = mailLanguage(req.headers['accept-language']);
+    return this.invitations.requestReset(dto.organizationSlug, dto.email, lang);
   }
 
   @Public()

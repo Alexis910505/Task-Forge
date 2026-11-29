@@ -8,9 +8,11 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { RolesService } from '../roles/roles.service';
 import { BootstrapOrganizationDto, UpdateOrganizationBrandingDto } from './dto/organization.dto';
-import { asRecord, ipAllowed, isIpRule } from '../../core/security/org-policy';
+import { logConfig } from '../../core/security/config-log';
+import { asRecord, ipAllowed, isIpRule, readTimezone } from '../../core/security/org-policy';
 import { publicApiUrl } from '../../core/config/app-urls';
 import { isGuid, microsoftReady, TENANT_WORDS } from '../auth/microsoft-config';
+import { effectiveMailTemplates, MAIL_TEMPLATE_KEYS, mailLanguage } from '../../core/mail/mail-templates';
 import { sealSecret } from '../integrations/secret-box';
 
 export type OrganizationBrandingKind = 'logo' | 'favicon';
@@ -57,25 +59,35 @@ export class OrganizationsService {
     organizationId: string,
     kind: OrganizationBrandingKind,
     file: Express.Multer.File,
+    actorUserId?: string,
   ) {
     await this.ensureExists(organizationId);
     const publicUrl = await this.storage.persist('branding', file);
     const data =
       kind === 'logo' ? { logoUrl: publicUrl } : { faviconUrl: publicUrl };
-    return this.prisma.organization.update({
+    const updated = await this.prisma.organization.update({
       where: { id: organizationId },
       data,
     });
+    await logConfig(this.prisma, {
+      organizationId,
+      userId: actorUserId,
+      summary: kind === 'logo' ? 'Cambió el logo de la empresa' : 'Cambió el icono de la empresa',
+    }).catch(() => undefined);
+    return updated;
   }
 
   async updateBranding(
     organizationId: string,
     dto: UpdateOrganizationBrandingDto,
     clientAddress = '',
+    actorUserId?: string,
   ) {
     const data: Prisma.OrganizationUncheckedUpdateInput = {};
+    const notes: string[] = [];
     if (dto.name !== undefined) {
       data.name = dto.name.trim();
+      notes.push(`Cambió el nombre de la empresa a «${data.name}»`);
     }
     if (dto.logoUrl !== undefined) {
       data.logoUrl = dto.logoUrl;
@@ -120,17 +132,45 @@ export class OrganizationsService {
       } else {
         merged.microsoft = stored.microsoft;
       }
+      if (patch.mail !== undefined) {
+        const mail = this.cleanMail(patch.mail, stored);
+        if (mail) merged.mail = mail;
+        else delete merged.mail;
+        notes.push(mail ? 'Guardó el correo de la empresa' : 'Quitó el correo de la empresa');
+      } else {
+        merged.mail = stored.mail;
+      }
+      if (patch.emailTemplates !== undefined) {
+        merged.emailTemplates = this.cleanEmailTemplates(patch.emailTemplates, stored);
+        notes.push('Cambió el texto de los correos');
+      } else {
+        merged.emailTemplates = stored.emailTemplates;
+      }
+      if (patch.mailLanguage !== undefined) {
+        merged.mailLanguage = mailLanguage(patch.mailLanguage);
+      }
       data.settings = merged as Prisma.InputJsonValue;
+      if (typeof patch.timezone === 'string' && patch.timezone !== readTimezone(stored)) {
+        notes.push(`Cambió la zona horaria a ${patch.timezone}`);
+      }
+      if (patch.security !== undefined) notes.push('Guardó las reglas de entrada');
+      if (patch.microsoft !== undefined) {
+        notes.push(merged.microsoft ? 'Conectó la cuenta de Microsoft' : 'Desconectó la cuenta de Microsoft');
+      }
     }
     if (Object.keys(data).length === 0) {
       return this.getCurrent(organizationId);
     }
-    return this.present(
-      await this.prisma.organization.update({
-        where: { id: organizationId },
-        data,
-      }),
+    const updated = await this.prisma.organization.update({
+      where: { id: organizationId },
+      data,
+    });
+    await Promise.all(
+      notes.map((summary) =>
+        logConfig(this.prisma, { organizationId, userId: actorUserId, summary }).catch(() => undefined),
+      ),
     );
+    return this.present(updated);
   }
 
   private present<T extends { settings: unknown }>(org: T) {
@@ -143,6 +183,28 @@ export class OrganizationsService {
       ms.secretSealed.length > 0;
     const next = { ...settings };
     delete next.mailLedger;
+    const mail = asRecord(settings.mail);
+    const mailOn =
+      typeof mail.host === 'string' &&
+      mail.host.trim().length > 0 &&
+      typeof mail.fromEmail === 'string' &&
+      mail.fromEmail.includes('@') &&
+      typeof mail.passwordSealed === 'string' &&
+      mail.passwordSealed.length > 0;
+    next.mail = mailOn
+      ? {
+          fromEmail: mail.fromEmail,
+          fromName: typeof mail.fromName === 'string' && mail.fromName.trim() ? mail.fromName : 'Task Forge',
+          host: mail.host,
+          port: typeof mail.port === 'number' ? mail.port : 587,
+          user: typeof mail.user === 'string' && mail.user.trim() ? mail.user : mail.fromEmail,
+          connected: true,
+        }
+      : { connected: false };
+    next.emailTemplates = {
+      es: effectiveMailTemplates(settings, 'es'),
+      en: effectiveMailTemplates(settings, 'en'),
+    };
     next.microsoft = connected
       ? { clientId: ms.clientId, tenant: typeof ms.tenant === 'string' ? ms.tenant : 'common', connected: true }
       : { connected: false };
@@ -160,7 +222,7 @@ export class OrganizationsService {
       : [];
     if (list.length > 50) throw new BadRequestException('La lista de IP es demasiado larga');
     if (list.some((rule) => !isIpRule(rule))) {
-      throw new BadRequestException('Cada IP tiene que ser IPv4, o IPv4 con máscara (por ejemplo 10.0.0.0/24)');
+      throw new BadRequestException('Cada red tiene que ser una IP o un rango, en IPv4 o IPv6. Por ejemplo 10.0.0.0/24 o 2001:db8::/32');
     }
     if (list.length > 0 && !ipAllowed(list, clientAddress)) {
       throw new BadRequestException('Tu IP actual tiene que estar en la lista. Si no, te quedas fuera.');
@@ -194,6 +256,65 @@ export class OrganizationsService {
         : '';
     if (!secretSealed) throw new BadRequestException('Hace falta el secreto de cliente de Microsoft');
     return { clientId, tenant: tenantRaw, secretSealed };
+  }
+
+  private cleanMail(value: unknown, stored: Record<string, unknown>): Record<string, unknown> | null {
+    const raw = asRecord(value);
+    if (raw.disconnect === true) return null;
+    const fromEmail = typeof raw.fromEmail === 'string' ? raw.fromEmail.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) {
+      throw new BadRequestException('El correo remitente no es válido');
+    }
+    const host = typeof raw.host === 'string' ? raw.host.trim().toLowerCase() : '';
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
+      throw new BadRequestException('El servidor de correo no es válido');
+    }
+    const portRaw = typeof raw.port === 'number' ? raw.port : Number(raw.port);
+    const port = Number.isInteger(portRaw) && portRaw >= 1 && portRaw <= 65535 ? portRaw : 587;
+    const user = typeof raw.user === 'string' && raw.user.trim() ? raw.user.trim() : fromEmail;
+    const fromName = typeof raw.fromName === 'string' && raw.fromName.trim() ? raw.fromName.trim().slice(0, 80) : 'Task Forge';
+    const previous = asRecord(stored.mail);
+    const passwordInput = typeof raw.password === 'string' ? raw.password : '';
+    const passwordSealed = passwordInput
+      ? sealSecret(passwordInput)
+      : typeof previous.passwordSealed === 'string'
+        ? previous.passwordSealed
+        : '';
+    if (!passwordSealed) throw new BadRequestException('Hace falta la contraseña del buzón');
+    return { fromEmail, fromName, host, port, user, passwordSealed };
+  }
+
+  private cleanEmailTemplates(value: unknown, stored: Record<string, unknown>): Record<string, unknown> {
+    const raw = asRecord(value);
+    const previous = asRecord(stored.emailTemplates);
+    const legacy = !previous.es && !previous.en ? previous : {};
+    const out: Record<string, unknown> = {
+      es: this.cleanTemplateBucket(previous.es ?? legacy),
+      en: this.cleanTemplateBucket(previous.en),
+    };
+    for (const lang of ['es', 'en'] as const) {
+      if (raw[lang] !== undefined) out[lang] = this.cleanTemplateBucket(raw[lang], true);
+    }
+    return out;
+  }
+
+  private cleanTemplateBucket(value: unknown, required = false): Record<string, { subject: string; body: string }> {
+    const raw = asRecord(value);
+    const out: Record<string, { subject: string; body: string }> = {};
+    for (const key of MAIL_TEMPLATE_KEYS) {
+      const row = asRecord(raw[key]);
+      const subject = typeof row.subject === 'string' ? row.subject.trim() : '';
+      const body = typeof row.body === 'string' ? row.body.trim() : '';
+      if (!subject || !body) {
+        if (required) throw new BadRequestException('Cada correo necesita asunto y mensaje');
+        continue;
+      }
+      if (subject.length > 200 || body.length > 4000) {
+        throw new BadRequestException('El texto del correo es demasiado largo');
+      }
+      out[key] = { subject, body };
+    }
+    return out;
   }
 
   private async ensureExists(organizationId: string) {

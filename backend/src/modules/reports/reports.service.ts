@@ -3,6 +3,7 @@ import { Prisma, TaskStatus } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { readTimezone, zonedParts } from '../../core/security/org-policy';
 
 export type ReportRange = { from: Date; to: Date };
 
@@ -28,6 +29,7 @@ export type DepartmentPerformanceRow = {
 
 export type WeeklyOutputRow = {
   label: string;
+  weekStart: string;
   created: number;
   completed: number;
   target: number;
@@ -537,19 +539,22 @@ export class ReportsService {
     departmentId: string | null = null,
   ): Promise<WeeklyOutputRow[]> {
     const base = this.taskScopeFilter(organizationId, teamIds, belowRoles, departmentId);
-    const segmentCount = 5;
-    const durationMs = range.to.getTime() - range.from.getTime();
-    const segmentMs = Math.max(durationMs / segmentCount, 1);
-
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    const zone = readTimezone(org?.settings);
+    const startYmd = zonedParts(zone, range.from).ymd;
+    const endYmd = zonedParts(zone, range.to).ymd;
+    let week = mondayOf(startYmd, zonedParts(zone, zonedMidnight(startYmd, zone)).weekday);
     const buckets: WeeklyOutputRow[] = [];
 
-    for (let i = 0; i < segmentCount; i++) {
-      const segFrom = new Date(range.from.getTime() + i * segmentMs);
-      const segTo =
-        i === segmentCount - 1
-          ? range.to
-          : new Date(range.from.getTime() + (i + 1) * segmentMs - 1);
-
+    while (week <= endYmd && buckets.length < 16) {
+      const next = addDaysYmd(week, 7);
+      const weekFrom = zonedMidnight(week, zone);
+      const weekTo = new Date(zonedMidnight(next, zone).getTime() - 1);
+      const segFrom = weekFrom < range.from ? range.from : weekFrom;
+      const segTo = weekTo > range.to ? range.to : weekTo;
       const [created, completed, assigned] = await Promise.all([
         this.prisma.task.count({
           where: { ...base, createdAt: { gte: segFrom, lte: segTo } },
@@ -569,13 +574,8 @@ export class ReportsService {
           },
         }),
       ]);
-
-      buckets.push({
-        label: `WK ${i + 1}`,
-        created,
-        completed,
-        target: assigned,
-      });
+      buckets.push({ label: week, weekStart: week, created, completed, target: assigned });
+      week = next;
     }
 
     return buckets;
@@ -794,4 +794,37 @@ export class ReportsService {
     const buf = await wb.xlsx.writeBuffer();
     return Buffer.from(buf);
   }
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function zoneOffset(date: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? '0');
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+  return asUtc - date.getTime();
+}
+
+function zonedMidnight(ymd: string, timeZone: string): Date {
+  const guess = new Date(`${ymd}T00:00:00Z`);
+  return new Date(guess.getTime() - zoneOffset(guess, timeZone));
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function mondayOf(ymd: string, weekday: string): string {
+  const index = WEEKDAYS.indexOf(weekday);
+  return addDaysYmd(ymd, index < 0 ? 0 : -index);
 }

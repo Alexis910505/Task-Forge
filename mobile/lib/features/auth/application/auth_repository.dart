@@ -260,6 +260,83 @@ class AuthController extends GetxController {
     }
   }
 
+  /// Confirma el código que la empresa exige y abre la sesión.
+  Future<void> enrollTotp({
+    required String enrollToken,
+    required String code,
+    bool persistSessionOnDisk = true,
+  }) async {
+    isBootstrapping.value = true;
+    authError.value = null;
+    try {
+      final clientPayload = await _clientSession.apiPayload();
+      final res = await _plainDio.post<Map<String, dynamic>>(
+        '/auth/totp/enroll',
+        data: {
+          'enrollToken': enrollToken,
+          'code': code.trim(),
+          ...clientPayload,
+        },
+      );
+      await _completeSession(res.data, persistSessionOnDisk);
+    } catch (e) {
+      authError.value = e;
+      session.value = null;
+      rethrow;
+    } finally {
+      isBootstrapping.value = false;
+    }
+  }
+
+  /// Cambia una contraseña de más de 90 días y entra.
+  Future<void> replaceExpiredPassword({
+    required String organizationSlug,
+    required String email,
+    required String password,
+    required String newPassword,
+    String? totp,
+    bool persistSessionOnDisk = true,
+  }) async {
+    isBootstrapping.value = true;
+    authError.value = null;
+    try {
+      final clientPayload = await _clientSession.apiPayload();
+      final res = await _plainDio.post<Map<String, dynamic>>(
+        '/auth/password-expired',
+        data: {
+          'organizationSlug': organizationSlug.trim().toLowerCase(),
+          'email': email,
+          'password': password,
+          'newPassword': newPassword,
+          if (totp != null && totp.trim().isNotEmpty) 'totp': totp.trim(),
+          ...clientPayload,
+        },
+      );
+      await _completeSession(res.data, persistSessionOnDisk);
+    } catch (e) {
+      authError.value = e;
+      session.value = null;
+      rethrow;
+    } finally {
+      isBootstrapping.value = false;
+    }
+  }
+
+  /// Pide un enlace para elegir otra contraseña. No dice si el correo existe.
+  Future<bool> forgotPassword({
+    required String organizationSlug,
+    required String email,
+  }) async {
+    final res = await _plainDio.post<Map<String, dynamic>>(
+      '/auth/forgot-password',
+      data: {
+        'organizationSlug': organizationSlug.trim().toLowerCase(),
+        'email': email.trim(),
+      },
+    );
+    return res.data?['mailConfigured'] == true;
+  }
+
   /// URL para «Entrar con Microsoft» desde la app (vuelve a taskforge://auth).
   Future<String> microsoftStartUrl({required String organizationSlug}) async {
     final client = await _clientSession.apiPayload();

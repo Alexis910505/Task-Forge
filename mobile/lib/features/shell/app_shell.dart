@@ -170,17 +170,14 @@ class AppShell extends StatelessWidget {
           wide
               ? AppBar(
                 automaticallyImplyLeading: false,
-                title: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const AppLogo(size: 28),
-                    const SizedBox(width: 10),
-                    Text(
-                      l10n.appTitle,
-                      style: theme.appBarTheme.titleTextStyle,
-                    ),
-                  ],
-                ),
+                title: Obx(() {
+                  final profile = Get.find<AuthController>().session.value?.profile;
+                  return CompanyMark(
+                    profile: profile,
+                    size: 28,
+                    nameStyle: theme.appBarTheme.titleTextStyle,
+                  );
+                }),
                 actions: [
                   Obx(() {
                     final profile =

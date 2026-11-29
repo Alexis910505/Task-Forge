@@ -51,14 +51,9 @@ Para probar en local, registra además `http://localhost:3000/auth/microsoft/cal
 
 ## Activar el envío de correos (opcional)
 
-El plan gratis de Render no permite enviar correo por SMTP, así que se usa la API de **Brevo**, que es gratis hasta 300 correos al día.
+Hay dos buzones. El de Task Forge (`BREVO_API_KEY`, `MAIL_FROM_EMAIL` y, si se quiere, `MAIL_FROM_NAME` en el servidor) solo envía el enlace para crear la cuenta de informática. El de la empresa lo conecta informática en Ajustes → Notificaciones con el correo que ya usa la empresa (servidor de salida, puerto y contraseña): de ahí salen las demás invitaciones y los avisos.
 
-1. Crea una cuenta gratis en <https://www.brevo.com>.
-2. En **Remitentes**, agrega y verifica el correo desde el que saldrán las invitaciones.
-3. En **SMTP y API → Claves API**, crea una clave.
-4. En Render, pon `BREVO_API_KEY` (la clave) y `MAIL_FROM_EMAIL` (el remitente verificado). Opcional: `MAIL_FROM_NAME`.
-
-Sin esto, las invitaciones funcionan igual: el enlace se copia y se manda a mano.
+Sin un buzón, el enlace se copia y se manda a mano.
 
 ## Seguridad
 

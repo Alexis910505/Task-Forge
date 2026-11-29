@@ -5,12 +5,13 @@ import { useAuth } from '@/auth/AuthContext';
 import { apiPath } from '@/lib/api';
 import { clientSessionPayload } from '@/lib/clientSession';
 import { MicrosoftButton } from '@/components/auth/MicrosoftButton';
+import { TotpQr, totpUri } from '@/components/auth/TotpQr';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { LanguageToggle } from '@/components/i18n/LanguageToggle';
 import { ORGANIZATION_SLUG, startMicrosoftSignIn, useMicrosoftEnabled } from '@/lib/microsoftSignIn';
 
 export function LoginPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { login, completeLogin } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -22,10 +23,33 @@ export function LoginPage() {
   const [step, setStep] = useState<'password' | 'totp' | 'enroll' | 'expired'>('password');
   const [totp, setTotp] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [enroll, setEnroll] = useState<{ token: string; secret: string } | null>(null);
+  const [enroll, setEnroll] = useState<{ token: string; secret: string; otpauthUrl?: string } | null>(null);
   const msError = params.get('msError');
   const [error, setError] = useState<string | null>(msError ? t(`sso.errors.${msError}`, t('sso.errors.failed')) : null);
+  const [forgotNote, setForgotNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  async function forgotPassword() {
+    if (!email.trim()) return;
+    setError(null);
+    setForgotNote(null);
+    setLoading(true);
+    try {
+      const res = await fetch(apiPath('/auth/forgot-password'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept-Language': i18n.language?.startsWith('en') ? 'en' : 'es' },
+        body: JSON.stringify({ organizationSlug: ORGANIZATION_SLUG, email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { mailConfigured?: boolean };
+      if (!res.ok) {
+        setError(t('login.forgotFailed'));
+        return;
+      }
+      setForgotNote(data.mailConfigured ? t('login.forgotSent') : t('login.forgotNoMail'));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,13 +86,13 @@ export function LoginPage() {
       }
       navigate('/', { replace: true });
     } catch (err) {
-      const coded = err as Error & { code?: string; enrollToken?: string; secret?: string };
+      const coded = err as Error & { code?: string; enrollToken?: string; secret?: string; otpauthUrl?: string };
       if (coded.code === 'totp_required') {
         if (step === 'expired' && newPassword) setPassword(newPassword);
         setStep('totp');
       }
       else if (coded.code === 'totp_enroll' && coded.enrollToken && coded.secret) {
-        setEnroll({ token: coded.enrollToken, secret: coded.secret });
+        setEnroll({ token: coded.enrollToken, secret: coded.secret, otpauthUrl: coded.otpauthUrl });
         setStep('enroll');
       } else if (coded.code === 'password_expired') setStep('expired');
       setError(err instanceof Error ? err.message : String(err));
@@ -92,6 +116,11 @@ export function LoginPage() {
         {error ? (
           <div className="mb-4 rounded-lg border border-error/30 bg-error-container/30 px-3 py-2 text-sm text-error" role="alert">
             {error}
+          </div>
+        ) : null}
+        {forgotNote ? (
+          <div className="mb-4 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface" role="status">
+            {forgotNote}
           </div>
         ) : null}
 
@@ -136,6 +165,16 @@ export function LoginPage() {
                 </span>
               </button>
             </div>
+            {step === 'password' ? (
+              <button
+                type="button"
+                onClick={() => void forgotPassword()}
+                disabled={loading || !email.trim()}
+                className="mt-2 text-xs font-bold uppercase text-primary disabled:opacity-50"
+              >
+                {t('login.forgot')}
+              </button>
+            ) : null}
           </div>
           {step === 'totp' || step === 'enroll' ? (
             <div>
@@ -145,6 +184,7 @@ export function LoginPage() {
               {step === 'enroll' && enroll ? (
                 <>
                   <p className="mb-2 text-xs text-on-surface-variant">{t('login.enrollHint')}</p>
+                  <TotpQr value={enroll.otpauthUrl || totpUri(email, enroll.secret)} />
                   <p className="mb-2 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{enroll.secret}</p>
                 </>
               ) : null}

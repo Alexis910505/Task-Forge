@@ -6,6 +6,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
 import type { Request } from 'express';
+import { mailLanguage } from '../../core/mail/mail-templates';
 import { RequestUser } from '../../core/strategies/jwt.strategy';
 
 @ApiTags('users')
@@ -72,7 +73,9 @@ export class UsersController {
         role: req.user.role,
         permissions: req.user.permissions,
         departmentId: req.user.departmentId,
+        userId: req.user.userId,
       },
+      mailLanguage(req.headers['accept-language']),
     );
   }
 
@@ -84,7 +87,7 @@ export class UsersController {
       userId: req.user.userId,
       role: req.user.role,
       name: await this.users.displayName(req.user.userId),
-    });
+    }, mailLanguage(req.headers['accept-language']));
   }
 
   @Patch(':id')

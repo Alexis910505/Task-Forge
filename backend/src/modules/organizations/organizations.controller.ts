@@ -68,7 +68,7 @@ export class OrganizationsController {
     @Req() req: Request & { user: RequestUser },
     @Body() dto: UpdateOrganizationBrandingDto,
   ) {
-    return this.organizations.updateBranding(req.user.organizationId, dto, clientIp(req));
+    return this.organizations.updateBranding(req.user.organizationId, dto, clientIp(req), req.user.userId);
   }
 
   @Post('current/branding/:kind')
@@ -108,6 +108,6 @@ export class OrganizationsController {
     if (kind === 'favicon' && file.size > MAX_ORG_FAVICON_BYTES) {
       throw new BadRequestException('El icono no puede superar 1 MB');
     }
-    return this.organizations.uploadBrandingFile(req.user.organizationId, kind, file);
+    return this.organizations.uploadBrandingFile(req.user.organizationId, kind, file, req.user.userId);
   }
 }

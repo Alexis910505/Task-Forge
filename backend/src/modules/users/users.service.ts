@@ -3,6 +3,7 @@ import { Prisma, TaskStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { InvitationsService } from '../auth/invitations.service';
+import { logConfig } from '../../core/security/config-log';
 import { effectivePermissions, isDepartmentBoundRole } from '../../core/security/role-chain';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
@@ -78,16 +79,29 @@ export class UsersService {
   }
 
   /** (Re)envía el enlace de invitación a un usuario. */
-  async invite(organizationId: string, id: string, actor: ActorRef & { name?: string }) {
+  async invite(organizationId: string, id: string, actor: ActorRef & { name?: string }, lang: 'es' | 'en' = 'es') {
     const target = await this.prisma.user.findFirst({
       where: { id, organizationId },
-      select: { id: true, role: { select: { name: true } } },
+      select: { id: true, inviteExpiresAt: true, role: { select: { name: true } } },
     });
     if (!target) throw new NotFoundException();
     if (!canManageUserByHierarchy(actor.role, actor.userId, target.role.name, target.id)) {
       throw new ForbiddenException();
     }
-    return this.invitations.invite(organizationId, id, actor.name);
+    const invitation = await this.invitations.invite(
+      organizationId,
+      id,
+      actor.name,
+      target.inviteExpiresAt == null ? 'reset' : 'invite',
+      'company',
+      lang,
+    );
+    await logConfig(this.prisma, {
+      organizationId,
+      userId: actor.userId,
+      summary: 'Reenvió un enlace de entrada',
+    }).catch(() => undefined);
+    return invitation;
   }
 
   async findOne(
@@ -138,6 +152,7 @@ export class UsersService {
           },
         },
         department: true,
+        organization: { select: { name: true, logoUrl: true } },
       },
     });
     if (!user) {
@@ -318,9 +333,10 @@ export class UsersService {
     organizationId: string,
     dto: CreateUserDto,
     inviterName?: string,
-    actor: { role: string; permissions?: readonly string[]; departmentId?: string | null } = {
+    actor: { role: string; permissions?: readonly string[]; departmentId?: string | null; userId?: string } = {
       role: 'ADMIN',
     },
+    lang: 'es' | 'en' = 'es',
   ) {
     const role = await this.prisma.role.findFirst({
       where: { id: dto.roleId, organizationId },
@@ -381,7 +397,13 @@ export class UsersService {
         department: true,
       },
     });
-    const invitation = await this.invitations.invite(organizationId, created.id, inviterName);
+    const invitation = await this.invitations.invite(organizationId, created.id, inviterName, 'invite', 'company', lang);
+    const person = `${created.firstName} ${created.lastName}`.trim();
+    await logConfig(this.prisma, {
+      organizationId,
+      userId: actor.userId,
+      summary: `Creó la cuenta de ${person} (${created.email})`,
+    }).catch(() => undefined);
     return { ...created, invitation };
   }
 
@@ -515,6 +537,11 @@ export class UsersService {
     });
     if (dto.isActive !== undefined && dto.isActive !== target.isActive) {
       const person = `${target.firstName} ${target.lastName}`.trim();
+      await logConfig(this.prisma, {
+        organizationId,
+        userId: actor.userId,
+        summary: dto.isActive ? `Activó a ${person}` : `Desactivó a ${person}`,
+      }).catch(() => undefined);
       void this.alerts.deploymentChanged({
         organizationId,
         actorUserId: actor.userId,

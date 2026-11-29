@@ -15,9 +15,10 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 import type { Express, Request } from 'express';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
+import { mailLanguage } from '../../core/mail/mail-templates';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import {
   MAX_ORG_FAVICON_BYTES,
@@ -42,9 +43,20 @@ class CreateItUserDto {
 }
 
 class RenameCompanyDto {
+  @IsOptional()
   @IsString()
   @MinLength(2)
-  name!: string;
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  timezone?: string;
+}
+
+class ItActiveDto {
+  @IsBoolean()
+  isActive!: boolean;
 }
 
 @ApiTags('platform')
@@ -64,14 +76,39 @@ export class PlatformController {
   @RequirePermissions('platform:read')
   @ApiOperation({ summary: 'Crear la cuenta de informática. No crea otros roles.' })
   createIt(@Req() req: Request & { user: RequestUser }, @Body() dto: CreateItUserDto) {
-    return this.platform.createItUser(req.user.organizationId, dto, req.user.email);
+    return this.platform.createItUser(req.user.organizationId, dto, req.user.email, req.user.userId, mailLanguage(req.headers['accept-language']));
+  }
+
+  @Patch('it-user/:id')
+  @RequirePermissions('platform:read')
+  @ApiOperation({ summary: 'Activar o desactivar una cuenta de informática' })
+  setItActive(
+    @Req() req: Request & { user: RequestUser },
+    @Param('id') id: string,
+    @Body() dto: ItActiveDto,
+  ) {
+    return this.platform.setItActive(req.user.organizationId, id, dto.isActive, req.user.userId);
+  }
+
+  @Post('it-user/:id/invite')
+  @RequirePermissions('platform:read')
+  @ApiOperation({ summary: 'Reenviar el enlace de entrada de una cuenta de informática' })
+  resendIt(@Req() req: Request & { user: RequestUser }, @Param('id') id: string) {
+    return this.platform.resendItInvite(req.user.organizationId, id, req.user.email, req.user.userId, mailLanguage(req.headers['accept-language']));
+  }
+
+  @Post('security/password-login')
+  @RequirePermissions('platform:read')
+  @ApiOperation({ summary: 'Dejar de exigir Microsoft para entrar' })
+  allowPassword(@Req() req: Request & { user: RequestUser }) {
+    return this.platform.allowPasswordLogin(req.user.organizationId, req.user.userId);
   }
 
   @Patch('company')
   @RequirePermissions('platform:read')
-  @ApiOperation({ summary: 'Cambiar el nombre de la empresa' })
+  @ApiOperation({ summary: 'Cambiar el nombre o la zona horaria de la empresa' })
   rename(@Req() req: Request & { user: RequestUser }, @Body() dto: RenameCompanyDto) {
-    return this.platform.rename(req.user.organizationId, dto.name);
+    return this.platform.updateCompany(req.user.organizationId, dto, req.user.userId);
   }
 
   @Post('branding/:kind')
@@ -101,6 +138,6 @@ export class PlatformController {
     if (kind === 'favicon' && file.size > MAX_ORG_FAVICON_BYTES) {
       throw new BadRequestException('El icono no puede superar 1 MB');
     }
-    return this.platform.uploadBranding(req.user.organizationId, kind, file);
+    return this.platform.uploadBranding(req.user.organizationId, kind, file, req.user.userId);
   }
 }

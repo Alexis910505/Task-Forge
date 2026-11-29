@@ -18,6 +18,18 @@ export class TeamsService {
     private readonly alerts: WorkspaceAlertsService,
   ) {}
 
+  private async assertUniqueName(organizationId: string, name: string, exceptId?: string) {
+    const clash = await this.prisma.team.findFirst({
+      where: {
+        organizationId,
+        name: { equals: name.trim(), mode: 'insensitive' },
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictException('Ya hay un equipo con ese nombre');
+  }
+
   private scope(user: RequestUser) {
     return resolveAccessScope(this.prisma, user.userId, user.organizationId, user.role);
   }
@@ -128,6 +140,7 @@ export class TeamsService {
       }
       departmentId = user.departmentId;
     }
+    await this.assertUniqueName(user.organizationId, dto.name);
     const team = await this.prisma.team.create({
       data: {
         name: dto.name.trim(),
@@ -168,6 +181,8 @@ export class TeamsService {
       dto.departmentId !== undefined
         ? await this.resolveDepartmentId(user.organizationId, dto.departmentId || null)
         : undefined;
+
+    if (dto.name !== undefined) await this.assertUniqueName(user.organizationId, dto.name, id);
 
     await this.prisma.team.update({
       where: { id },

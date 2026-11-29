@@ -5,7 +5,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { apiFetch, apiJson } from '@/lib/api';
 import { userHasPermission } from '@/lib/rolePermissions';
 
-type WeeklyRow = { label: string; created: number; completed: number; target: number };
+type WeeklyRow = { label: string; weekStart?: string; created: number; completed: number; target: number };
 
 type SlaDeptRow = {
   departmentId: string | null;
@@ -474,7 +474,16 @@ export function ReportsPage() {
   );
 }
 
+function weekAxisLabel(weekStart: string | undefined, fallback: string, language: string): string {
+  if (!weekStart || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return fallback;
+  const [year, month, day] = weekStart.split('-').map(Number);
+  return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(year, month - 1, day)),
+  );
+}
+
 function ProductivityChart({ weeks }: { weeks: WeeklyRow[] }) {
+  const { i18n } = useTranslation();
   const width = 800;
   const height = 300;
   const pad = 40;
@@ -552,7 +561,7 @@ function ProductivityChart({ weeks }: { weeks: WeeklyRow[] }) {
       </div>
       <div className="mt-4 flex justify-between px-4 text-xs font-bold uppercase text-on-surface-variant">
         {weeks.map((w) => (
-          <span key={w.label}>{w.label}</span>
+          <span key={w.weekStart ?? w.label}>{weekAxisLabel(w.weekStart, w.label, i18n.language)}</span>
         ))}
       </div>
     </div>

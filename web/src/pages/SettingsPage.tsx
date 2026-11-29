@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/AuthContext';
+import { TotpQr } from '@/components/auth/TotpQr';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { resolveUploadUrl } from '@/lib/api';
 import { apiFetch, apiJson } from '@/lib/api';
@@ -38,7 +39,7 @@ async function parseApiError(res: Response, fallback: string): Promise<string> {
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
   const canWrite = userHasPermission(user, 'organizations:write');
 
   const [tab, setTab] = useState<SettingsTab>('workspace');
@@ -115,6 +116,7 @@ export function SettingsPage() {
     const updated = (await res.json()) as OrgRow;
     setOrg(updated);
     setName(updated.name);
+    void refreshProfile();
     return true;
   }
 
@@ -148,9 +150,9 @@ export function SettingsPage() {
     <div className="mx-auto max-w-container">
       <div className="mb-8">
         <h1 className="text-2xl font-semibold text-on-surface md:text-[32px] md:leading-10">
-          {t('settings.workspaceTitle')}
+          {t('settings.title')}
         </h1>
-        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.workspaceSubtitle')}</p>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('settings.subtitle')}</p>
       </div>
 
       {loading ? <p className="text-sm text-on-surface-variant">{t('common.loading')}</p> : null}
@@ -200,7 +202,7 @@ export function SettingsPage() {
                   name={name}
                   timezone={timezone}
                   timezoneOptions={timezoneOptions}
-                  slug={org?.slug ?? ''}
+                  companyName={org?.name ?? ''}
                   onNameChange={setName}
                   onTimezoneChange={setTimezone}
                   onStartEdit={() => setEditingGeneral(true)}
@@ -216,20 +218,27 @@ export function SettingsPage() {
                   canWrite={canWrite}
                   logoUrl={org?.logoUrl}
                   faviconUrl={org?.faviconUrl}
-                  onUploaded={() => void load()}
+                  onUploaded={() => {
+                    void load();
+                    void refreshProfile();
+                  }}
                   onError={setSaveError}
                 />
               </div>
             ) : null}
 
             {activeTab === 'notifications' ? (
-              <EmailPreferencesCard
-                t={t}
-                canWrite={canWrite}
-                saving={saving}
-                emailPrefs={emailPrefs}
-                onToggle={(k, v) => void updateEmailPref(k, v)}
-              />
+              <div className="grid grid-cols-1 gap-6">
+                <CompanyMailCard t={t} canWrite={canWrite} settings={org?.settings} onSaved={() => void load()} />
+                <EmailTemplatesCard t={t} canWrite={canWrite} settings={org?.settings} onSaved={() => void load()} />
+                <EmailPreferencesCard
+                  t={t}
+                  canWrite={canWrite}
+                  saving={saving}
+                  emailPrefs={emailPrefs}
+                  onToggle={(k, v) => void updateEmailPref(k, v)}
+                />
+              </div>
             ) : null}
 
             {activeTab === 'security' ? (
@@ -251,7 +260,7 @@ function WorkspaceGeneralCard({
   name,
   timezone,
   timezoneOptions,
-  slug,
+  companyName,
   onNameChange,
   onTimezoneChange,
   onStartEdit,
@@ -265,7 +274,7 @@ function WorkspaceGeneralCard({
   name: string;
   timezone: string;
   timezoneOptions: { value: string; label: string }[];
-  slug: string;
+  companyName: string;
   onNameChange: (v: string) => void;
   onTimezoneChange: (v: string) => void;
   onStartEdit: () => void;
@@ -276,8 +285,15 @@ function WorkspaceGeneralCard({
 
   return (
       <section className="md:col-span-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold text-on-surface">{t('settings.generalInfo')}</h2>
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-on-surface">{t('settings.generalInfo')}</h2>
+            <p className="mt-1 text-sm text-on-surface-variant">
+              {companyName
+                ? t('settings.workspaceScope').replace('{{company}}', companyName)
+                : t('settings.workspaceScopeFallback')}
+            </p>
+          </div>
           {canWrite && !editingGeneral ? (
             <button
               type="button"
@@ -320,22 +336,6 @@ function WorkspaceGeneralCard({
               </select>
             </label>
           </div>
-          <label className="block space-y-2">
-            <span className="text-xs font-bold uppercase text-on-surface-variant">
-              {t('settings.workspaceUrl')}
-            </span>
-            <div className="flex items-stretch">
-              <span className="flex items-center rounded-l-lg border border-r-0 border-outline-variant bg-surface-container px-3 text-sm text-on-surface-variant">
-                taskforge.io/
-              </span>
-              <input
-                type="text"
-                value={slug}
-                readOnly
-                className="w-full rounded-r-lg border border-outline-variant bg-surface px-4 py-2 text-sm outline-none opacity-80"
-              />
-            </div>
-          </label>
           {editingGeneral && canWrite ? (
             <div className="flex gap-3 pt-2">
               <button
@@ -484,6 +484,232 @@ function WorkspaceLogoCard({
         )}
         <p className="mt-2 text-[10px] text-on-surface-variant">{t('settings.brandingFormats')}</p>
       </div>
+    </section>
+  );
+}
+
+function CompanyMailCard({
+  t,
+  canWrite,
+  settings,
+  onSaved,
+}: {
+  t: (key: string, options?: Record<string, unknown>) => string;
+  canWrite: boolean;
+  settings: unknown;
+  onSaved: () => void;
+}) {
+  const stored =
+    settings && typeof settings === 'object' && 'mail' in settings
+      ? (settings as { mail?: { fromEmail?: string; fromName?: string; host?: string; port?: number; user?: string; connected?: boolean } }).mail
+      : undefined;
+  const connected = stored?.connected === true;
+  const [fromEmail, setFromEmail] = useState(stored?.fromEmail ?? '');
+  const [fromName, setFromName] = useState(stored?.fromName ?? 'Task Forge');
+  const [host, setHost] = useState(stored?.host ?? '');
+  const [port, setPort] = useState(String(stored?.port ?? 587));
+  const [user, setUser] = useState(stored?.user ?? '');
+  const [password, setPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFromEmail(stored?.fromEmail ?? '');
+    setFromName(stored?.fromName ?? 'Task Forge');
+    setHost(stored?.host ?? '');
+    setPort(String(stored?.port ?? 587));
+    setUser(stored?.user ?? '');
+  }, [stored?.fromEmail, stored?.fromName, stored?.host, stored?.port, stored?.user]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        settings: { mail: { fromEmail, fromName, host, port: Number(port) || 587, user: user || fromEmail, password } },
+      }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.companyMailFailed')));
+      return;
+    }
+    setPassword('');
+    onSaved();
+  }
+
+  async function disconnect() {
+    setSaving(true);
+    setError(null);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { mail: { disconnect: true } } }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.companyMailFailed')));
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+      <h2 className="text-lg font-semibold text-on-surface">{t('settings.companyMailTitle')}</h2>
+      <p className="mt-1 text-sm text-on-surface-variant">{t('settings.companyMailDesc')}</p>
+      <p className="mt-2 text-sm text-on-surface">{connected ? t('settings.companyMailConnected') : t('settings.companyMailDisconnected')}</p>
+      {canWrite ? (
+        <form className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
+          <input
+            required
+            type="email"
+            value={fromEmail}
+            onChange={(ev) => setFromEmail(ev.target.value)}
+            placeholder={t('settings.companyMailFrom')}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
+          />
+          <input
+            value={fromName}
+            onChange={(ev) => setFromName(ev.target.value)}
+            placeholder={t('settings.companyMailName')}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
+          />
+          <input
+            required
+            value={host}
+            onChange={(ev) => setHost(ev.target.value)}
+            placeholder={t('settings.companyMailHost')}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
+          />
+          <input
+            required
+            inputMode="numeric"
+            value={port}
+            onChange={(ev) => setPort(ev.target.value)}
+            placeholder={t('settings.companyMailPort')}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
+          />
+          <input
+            value={user}
+            onChange={(ev) => setUser(ev.target.value)}
+            placeholder={t('settings.companyMailUser')}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm sm:col-span-2"
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(ev) => setPassword(ev.target.value)}
+            placeholder={connected ? t('settings.companyMailPasswordKeep') : t('settings.companyMailPassword')}
+            autoComplete="new-password"
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm sm:col-span-2"
+          />
+          <p className="text-xs text-on-surface-variant sm:col-span-2">{t('settings.companyMailHint')}</p>
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <button type="submit" disabled={saving} className="rounded-lg bg-primary px-6 py-2 text-xs font-bold uppercase text-on-primary disabled:opacity-50">
+              {t('settings.companyMailSave')}
+            </button>
+            {connected ? (
+              <button type="button" disabled={saving} onClick={() => void disconnect()} className="rounded-lg border border-outline-variant px-6 py-2 text-xs font-bold uppercase">
+                {t('settings.companyMailDisconnect')}
+              </button>
+            ) : null}
+          </div>
+          {error ? <p className="text-sm text-error sm:col-span-2">{error}</p> : null}
+        </form>
+      ) : null}
+    </section>
+  );
+}
+
+function EmailTemplatesCard({
+  t,
+  canWrite,
+  settings,
+  onSaved,
+}: {
+  t: (key: string) => string;
+  canWrite: boolean;
+  settings: unknown;
+  onSaved: () => void;
+}) {
+  const { i18n } = useTranslation();
+  const lang = i18n.language?.startsWith('en') ? 'en' : 'es';
+  const stored =
+    settings && typeof settings === 'object' && 'emailTemplates' in settings
+      ? (settings as { emailTemplates?: Record<string, Record<string, { subject?: string; body?: string }>> }).emailTemplates
+      : undefined;
+  const pack = stored?.[lang];
+  const keys = ['invite', 'reset', 'overdue', 'weekly', 'deployment'] as const;
+  const [draft, setDraft] = useState<Record<string, { subject: string; body: string }>>(() =>
+    Object.fromEntries(keys.map((key) => [key, { subject: pack?.[key]?.subject ?? '', body: pack?.[key]?.body ?? '' }])),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const next = stored?.[lang];
+    setDraft(Object.fromEntries(keys.map((key) => [key, { subject: next?.[key]?.subject ?? '', body: next?.[key]?.body ?? '' }])));
+  }, [settings, lang]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await apiFetch('/organizations/current', {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { emailTemplates: { [lang]: draft }, mailLanguage: lang } }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await parseApiError(res, t('settings.emailTemplatesFailed')));
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+      <h2 className="text-lg font-semibold text-on-surface">{t('settings.emailTemplatesTitle')}</h2>
+      <p className="mt-1 text-sm text-on-surface-variant">{t('settings.emailTemplatesDesc')}</p>
+      <form className="mt-4 space-y-6" onSubmit={(event) => void save(event)}>
+        {keys.map((key) => (
+          <div key={key} className="space-y-3 border-t border-outline-variant/40 pt-4">
+            <div>
+              <p className="text-sm font-semibold text-on-surface">{t(`settings.emailTemplate.${key}`)}</p>
+              <p className="mt-1 text-xs text-on-surface-variant">{t(`settings.emailTemplate.${key}Hint`)}</p>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold uppercase text-on-surface-variant">{t('settings.emailSubject')}</span>
+              <input
+                required
+                disabled={!canWrite}
+                value={draft[key]?.subject ?? ''}
+                onChange={(ev) => setDraft((current) => ({ ...current, [key]: { subject: ev.target.value, body: current[key]?.body ?? '' } }))}
+                className="block w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold uppercase text-on-surface-variant">{t('settings.emailBody')}</span>
+              <textarea
+                required
+                disabled={!canWrite}
+                rows={6}
+                value={draft[key]?.body ?? ''}
+                onChange={(ev) => setDraft((current) => ({ ...current, [key]: { subject: current[key]?.subject ?? '', body: ev.target.value } }))}
+                className="block min-h-32 w-full resize-y overflow-auto rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm leading-6 text-on-surface"
+              />
+            </label>
+          </div>
+        ))}
+        {canWrite ? (
+          <button type="submit" disabled={saving} className="rounded-lg bg-primary px-6 py-2 text-xs font-bold uppercase text-on-primary disabled:opacity-50">
+            {t('settings.emailTemplatesSave')}
+          </button>
+        ) : null}
+        {error ? <p className="text-sm text-error">{error}</p> : null}
+      </form>
     </section>
   );
 }
@@ -842,7 +1068,10 @@ function SecurityPanel({
           {totp.enabled ? t('settings.myTotpOn') : t('settings.myTotpOff')}
         </p>
         {totp.secret ? (
-          <p className="mt-3 break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{totp.secret}</p>
+          <div className="mt-3">
+            {totp.otpauthUrl ? <TotpQr value={totp.otpauthUrl} /> : null}
+            <p className="break-all rounded bg-surface-container-low px-3 py-2 font-mono text-sm">{totp.secret}</p>
+          </div>
         ) : null}
         {!totp.enabled ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">

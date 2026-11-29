@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide FormData, MultipartFile, Response, Value;
 import 'package:image_picker/image_picker.dart';
 import 'package:task_forge_app/l10n/gen/app_localizations.dart';
-
 import '../../../core/branding/app_logo.dart';
 import '../../../core/i18n/locale_controller.dart';
 import '../../../core/layout/app_mobile_top_bar.dart';
 import '../../../core/network/api_urls.dart';
 import '../../../core/network/dio_provider.dart';
-import '../../../core/security/role_permissions.dart';
 import '../../../core/security/user_permissions_provider.dart';
 import '../../../core/settings/org_settings.dart';
 import '../../auth/application/auth_repository.dart';
@@ -286,7 +284,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       label: l10n.settingsTabWorkspace,
                       icon: Icons.business_outlined,
                       selected: activeTab == _SettingsTab.workspace,
-                      onTap: () => setState(() => _tab = _SettingsTab.workspace),
+                      onTap:
+                          () => setState(() => _tab = _SettingsTab.workspace),
                     ),
                     const SizedBox(width: 8),
                     _TabChip(

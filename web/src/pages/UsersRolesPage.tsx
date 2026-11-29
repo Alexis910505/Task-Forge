@@ -855,7 +855,7 @@ export function UsersRolesPage() {
                       <td className="px-6 py-4 text-end">
                         {canOperateUser(u) ? (
                           <div className="flex items-center justify-end gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                            {u.invitationPending ? (
+                            {u.isActive ? (
                               <button
                                 type="button"
                                 onClick={() => void resendInvitation(u)}

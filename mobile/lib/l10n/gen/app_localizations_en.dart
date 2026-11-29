@@ -91,6 +91,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'Securely stores your session on this device. Your password is not saved.';
 
   @override
+  String get loginCodeLabel => 'Code';
+
+  @override
+  String get loginNewPasswordLabel => 'New password';
+
+  @override
+  String get loginEnrollHint =>
+      'Scan the code with your authenticator app. If you cannot, copy the key and confirm the code.';
+
+  @override
+  String get loginForgot => 'I forgot my password';
+
+  @override
+  String get loginForgotSent =>
+      'If that email has an account, we sent a link to choose a new password.';
+
+  @override
+  String get loginForgotNoMail =>
+      'This server does not send email yet. Ask the person who manages accounts for a link.';
+
+  @override
+  String get loginForgotFailed => 'The link could not be requested.';
+
+  @override
   String get genericRequestError => 'Could not complete the request';
 
   @override

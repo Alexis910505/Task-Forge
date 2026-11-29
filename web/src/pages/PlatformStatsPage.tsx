@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '@/auth/AuthContext';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { apiFetch, resolveUploadUrl } from '@/lib/api';
 import { isAllowedBrandingFile, uploadOrgBranding, type OrgBrandingKind } from '@/lib/orgBranding';
+import { timezoneOptionsIncluding } from '@/lib/timezones';
 
 type ItUser = {
   id: string;
@@ -29,7 +31,15 @@ type Stats = {
   assets: number;
   activity: number;
   itUsers: ItUser[];
-  company: { name: string; slug: string; logoUrl: string | null; faviconUrl: string | null };
+  company: {
+    name: string;
+    slug: string;
+    logoUrl: string | null;
+    faviconUrl: string | null;
+    timezone: string;
+    requireMicrosoft: boolean;
+  };
+  changes: { id: string; summary: string; createdAt: string; actor: string }[];
 };
 
 const CARDS: { key: keyof Stats; label: string; hint?: keyof Stats }[] = [
@@ -46,7 +56,8 @@ const CARDS: { key: keyof Stats; label: string; hint?: keyof Stats }[] = [
 ];
 
 export function PlatformStatsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { user } = useAuth();
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState(false);
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '' });
@@ -55,6 +66,7 @@ export function PlatformStatsPage() {
   const [invite, setInvite] = useState<InviteLink | null>(null);
   const [copied, setCopied] = useState(false);
   const [companyName, setCompanyName] = useState('');
+  const [timezone, setTimezone] = useState('UTC');
   const [nameSaving, setNameSaving] = useState(false);
   const [nameMessage, setNameMessage] = useState<string | null>(null);
   const [nameOk, setNameOk] = useState(false);
@@ -71,6 +83,7 @@ export function PlatformStatsPage() {
       .then((data: Stats) => {
         setStats(data);
         setCompanyName(data.company.name);
+        setTimezone(data.company.timezone || 'UTC');
       })
       .catch(() => setError(true));
   }
@@ -106,7 +119,7 @@ export function PlatformStatsPage() {
     setNameOk(false);
     const res = await apiFetch('/platform/company', {
       method: 'PATCH',
-      body: JSON.stringify({ name: companyName }),
+      body: JSON.stringify({ name: companyName, timezone }),
     });
     setNameSaving(false);
     if (!res.ok) {
@@ -132,6 +145,44 @@ export function PlatformStatsPage() {
       return;
     }
     setCacheBust(Date.now());
+    load();
+  }
+
+  const zones = timezoneOptionsIncluding(i18n.language, timezone);
+
+  async function setItActive(id: string, isActive: boolean) {
+    setFormError(null);
+    const res = await apiFetch(`/platform/it-user/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    });
+    if (!res.ok) {
+      setFormError(t('stats.itFailed'));
+      return;
+    }
+    load();
+  }
+
+  async function resendIt(id: string) {
+    setFormError(null);
+    setInvite(null);
+    const res = await apiFetch(`/platform/it-user/${id}/invite`, { method: 'POST' });
+    if (!res.ok) {
+      setFormError(t('stats.itFailed'));
+      return;
+    }
+    const data = (await res.json()) as { email: string; invitation?: Omit<InviteLink, 'email'> };
+    if (data.invitation) setInvite({ ...data.invitation, email: data.email });
+    load();
+  }
+
+  async function allowPassword() {
+    setFormError(null);
+    const res = await apiFetch('/platform/security/password-login', { method: 'POST' });
+    if (!res.ok) {
+      setFormError(t('stats.microsoftOffFailed'));
+      return;
+    }
     load();
   }
 
@@ -171,6 +222,20 @@ export function PlatformStatsPage() {
               onChange={(ev) => setCompanyName(ev.target.value)}
               className="mt-1 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
             />
+          </label>
+          <label className="min-w-64 flex-1 text-sm">
+            <span className="font-medium text-on-surface">{t('stats.companyTimezone')}</span>
+            <select
+              value={timezone}
+              onChange={(ev) => setTimezone(ev.target.value)}
+              className="mt-1 w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm"
+            >
+              {zones.map((zone) => (
+                <option key={zone.value} value={zone.value}>
+                  {zone.label}
+                </option>
+              ))}
+            </select>
           </label>
           <button
             type="submit"
@@ -228,6 +293,16 @@ export function PlatformStatsPage() {
         </div>
         {brandError ? <p className="mt-3 text-sm text-error">{brandError}</p> : null}
       </section>
+      {user ? (
+        <section className="mt-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+          <h2 className="text-lg font-semibold text-on-surface">{t('stats.accountTitle')}</h2>
+          <p className="mt-1 text-sm text-on-surface-variant">{t('stats.accountDesc')}</p>
+          <p className="mt-4 text-sm text-on-surface">
+            {`${user.firstName} ${user.lastName}`.trim() || user.email}
+            <span className="ml-2 text-on-surface-variant">{user.email}</span>
+          </p>
+        </section>
+      ) : null}
       <section className="mt-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
         <h2 className="text-lg font-semibold text-on-surface">{t('stats.itTitle')}</h2>
         <p className="mt-1 text-sm text-on-surface-variant">{t('stats.itDesc')}</p>
@@ -239,8 +314,26 @@ export function PlatformStatsPage() {
                   {person.firstName} {person.lastName}
                   <span className="ml-2 text-on-surface-variant">{person.email}</span>
                 </span>
-                <span className="text-xs font-bold uppercase text-on-surface-variant">
-                  {person.invitePending ? t('users.invitation.pendingBadge') : person.isActive ? t('stats.itActive') : t('stats.itInactive')}
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold uppercase text-on-surface-variant">
+                    {person.invitePending
+                      ? t('users.invitation.pendingBadge')
+                      : person.isActive
+                        ? t('stats.itActive')
+                        : t('stats.itInactive')}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-xs font-bold uppercase text-primary"
+                    onClick={() => void setItActive(person.id, !person.isActive)}
+                  >
+                    {person.isActive ? t('stats.itDeactivate') : t('stats.itActivate')}
+                  </button>
+                  {person.isActive || person.invitePending ? (
+                    <button type="button" className="text-xs font-bold uppercase text-primary" onClick={() => void resendIt(person.id)}>
+                      {t('stats.itResend')}
+                    </button>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -304,6 +397,38 @@ export function PlatformStatsPage() {
             {formError ? <p className="mt-3 text-sm text-error">{formError}</p> : null}
           </div>
         </form>
+      </section>
+      {stats?.company.requireMicrosoft ? (
+        <section className="mt-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+          <h2 className="text-lg font-semibold text-on-surface">{t('stats.microsoftTitle')}</h2>
+          <p className="mt-1 text-sm text-on-surface-variant">{t('stats.microsoftDesc')}</p>
+          <button
+            type="button"
+            onClick={() => void allowPassword()}
+            className="mt-4 rounded-lg border border-outline-variant px-6 py-2 text-xs font-bold uppercase"
+          >
+            {t('stats.microsoftOff')}
+          </button>
+        </section>
+      ) : null}
+      <section className="mt-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-6">
+        <h2 className="text-lg font-semibold text-on-surface">{t('stats.changesTitle')}</h2>
+        <p className="mt-1 text-sm text-on-surface-variant">{t('stats.changesDesc')}</p>
+        {stats && stats.changes.length > 0 ? (
+          <ul className="mt-4 space-y-2 text-sm">
+            {stats.changes.map((change) => (
+              <li key={change.id} className="border-t border-outline-variant/30 pt-2">
+                <p className="text-on-surface">{change.summary}</p>
+                <p className="text-xs text-on-surface-variant">
+                  {change.actor ? `${change.actor} · ` : ''}
+                  {new Date(change.createdAt).toLocaleString(i18n.language)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 text-sm text-on-surface-variant">{t('stats.changesEmpty')}</p>
+        )}
       </section>
     </div>
   );

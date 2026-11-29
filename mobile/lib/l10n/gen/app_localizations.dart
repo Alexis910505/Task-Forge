@@ -248,6 +248,48 @@ abstract class AppLocalizations {
   /// **'Securely stores your session on this device. Your password is not saved.'**
   String get loginKeepSignedInSubtitle;
 
+  /// No description provided for @loginCodeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Code'**
+  String get loginCodeLabel;
+
+  /// No description provided for @loginNewPasswordLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'New password'**
+  String get loginNewPasswordLabel;
+
+  /// No description provided for @loginEnrollHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the code with your authenticator app. If you cannot, copy the key and confirm the code.'**
+  String get loginEnrollHint;
+
+  /// No description provided for @loginForgot.
+  ///
+  /// In en, this message translates to:
+  /// **'I forgot my password'**
+  String get loginForgot;
+
+  /// No description provided for @loginForgotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'If that email has an account, we sent a link to choose a new password.'**
+  String get loginForgotSent;
+
+  /// No description provided for @loginForgotNoMail.
+  ///
+  /// In en, this message translates to:
+  /// **'This server does not send email yet. Ask the person who manages accounts for a link.'**
+  String get loginForgotNoMail;
+
+  /// No description provided for @loginForgotFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The link could not be requested.'**
+  String get loginForgotFailed;
+
   /// No description provided for @genericRequestError.
   ///
   /// In en, this message translates to:

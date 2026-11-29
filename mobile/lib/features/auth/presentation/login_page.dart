@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:task_forge_app/l10n/gen/app_localizations.dart';
@@ -17,14 +18,21 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
+enum _LoginStep { password, totp, enroll, expired }
+
 class _LoginPageState extends State<LoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _newPassword = TextEditingController();
   bool _busy = false;
   String? _error;
+  String? _notice;
   bool _keepSignedIn = true;
-  bool _askTotp = false;
+  _LoginStep _step = _LoginStep.password;
   final _totp = TextEditingController();
+  String? _enrollToken;
+  String? _enrollSecret;
+  String? _enrollUrl;
   bool _microsoft = false;
 
   @override
@@ -102,6 +110,7 @@ class _LoginPageState extends State<LoginPage> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _newPassword.dispose();
     _totp.dispose();
     super.dispose();
   }
@@ -123,34 +132,98 @@ class _LoginPageState extends State<LoginPage> {
     return e.toString();
   }
 
-  Future<void> _submit() async {
+  String? _errorCode(Object e) {
+    if (e is DioException && e.response?.data is Map) {
+      final code = e.response?.data['code'];
+      if (code is String) return code;
+    }
+    return null;
+  }
+
+  Future<void> _forgot() async {
     final l10n = AppLocalizations.of(context)!;
+    if (_email.text.trim().isEmpty) return;
     setState(() {
       _busy = true;
       _error = null;
+      _notice = null;
     });
     try {
-      await Get.find<AuthController>().login(
+      final sent = await Get.find<AuthController>().forgotPassword(
         organizationSlug: Env.organizationSlug,
         email: _email.text.trim(),
-        password: _password.text,
-        totp: _askTotp ? _totp.text : null,
-        persistSessionOnDisk: _keepSignedIn,
       );
       if (mounted) {
-        context.go('/dashboard');
+        setState(() => _notice = sent ? l10n.loginForgotSent : l10n.loginForgotNoMail);
       }
+    } catch (_) {
+      if (mounted) setState(() => _error = l10n.loginForgotFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context)!;
+    final auth = Get.find<AuthController>();
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      if (_step == _LoginStep.enroll && _enrollToken != null) {
+        await auth.enrollTotp(
+          enrollToken: _enrollToken!,
+          code: _totp.text,
+          persistSessionOnDisk: _keepSignedIn,
+        );
+      } else if (_step == _LoginStep.expired) {
+        await auth.replaceExpiredPassword(
+          organizationSlug: Env.organizationSlug,
+          email: _email.text.trim(),
+          password: _password.text,
+          newPassword: _newPassword.text,
+          totp: _totp.text,
+          persistSessionOnDisk: _keepSignedIn,
+        );
+      } else {
+        await auth.login(
+          organizationSlug: Env.organizationSlug,
+          email: _email.text.trim(),
+          password: _password.text,
+          totp: _step == _LoginStep.totp ? _totp.text : null,
+          persistSessionOnDisk: _keepSignedIn,
+        );
+      }
+      if (mounted) context.go('/dashboard');
     } catch (e) {
-      final code = e is DioException && e.response?.data is Map ? e.response?.data['code'] : null;
+      final code = _errorCode(e);
+      final data = e is DioException && e.response?.data is Map ? e.response!.data as Map : null;
       setState(() {
-        if (code == 'totp_required' || code == 'totp_invalid') _askTotp = true;
+        if (code == 'totp_required' || code == 'totp_invalid') {
+          if (_step == _LoginStep.expired && _newPassword.text.isNotEmpty) {
+            _password.text = _newPassword.text;
+          }
+          _step = _LoginStep.totp;
+        } else if (code == 'totp_enroll') {
+          _enrollToken = data?['enrollToken'] as String?;
+          _enrollSecret = data?['secret'] as String?;
+          _enrollUrl = data?['otpauthUrl'] as String?;
+          _step = _LoginStep.enroll;
+        } else if (code == 'password_expired') {
+          _step = _LoginStep.expired;
+        }
         _error = _formatLoginError(e, l10n);
       });
     } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String _totpUri(String email, String secret) {
+    final label = Uri.encodeComponent('TaskForge:$email');
+    return 'otpauth://totp/$label?secret=$secret&issuer=TaskForge&algorithm=SHA1&digits=6&period=30';
   }
 
   @override
@@ -252,8 +325,56 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           ),
                         ),
-                        if (_askTotp) ...[
+                        if (_step == _LoginStep.password)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _busy ? null : _forgot,
+                              child: Text(l10n.loginForgot),
+                            ),
+                          ),
+                        if (_step == _LoginStep.expired) ...[
                           const SizedBox(height: 12),
+                          Text(
+                            l10n.loginNewPasswordLabel.toUpperCase(),
+                            style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _newPassword,
+                            obscureText: true,
+                            decoration: const InputDecoration(hintText: '••••••••'),
+                          ),
+                        ],
+                        if (_step == _LoginStep.enroll && _enrollSecret != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.loginEnrollHint,
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 12),
+                          Center(
+                            child: ColoredBox(
+                              color: Colors.white,
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: QrImageView(
+                                  data: _enrollUrl ?? _totpUri(_email.text.trim(), _enrollSecret!),
+                                  size: 168,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SelectableText(_enrollSecret!, style: theme.textTheme.bodyMedium),
+                        ],
+                        if (_step == _LoginStep.totp || _step == _LoginStep.enroll) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.loginCodeLabel.toUpperCase(),
+                            style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 8),
                           TextField(
                             controller: _totp,
                             keyboardType: TextInputType.number,
@@ -280,6 +401,13 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           ),
                         ),
+                        if (_notice != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            _notice!,
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface, height: 1.3),
+                          ),
+                        ],
                         if (_error != null) ...[
                           const SizedBox(height: 12),
                           Text(

@@ -2,6 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/AuthContext';
 import { BrandLogo } from '@/components/branding/BrandLogo';
+import { resolveUploadUrl } from '@/lib/api';
 import { userHasPermission } from '@/lib/rolePermissions';
 
 const navRoutes = [
@@ -14,20 +15,28 @@ const navRoutes = [
   { to: '/assets', key: 'nav.assets', icon: 'inventory_2', permission: 'assets:read' as const },
   { to: '/users', key: 'nav.users', icon: 'manage_accounts', permission: 'users:read' as const },
   { to: '/reports', key: 'nav.reports', icon: 'bar_chart', permission: 'reports:read' as const },
+  { to: '/activity', key: 'nav.activity', icon: 'history', permission: 'activity:read' as const },
 ] as const;
 
 export function Sidebar() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const visibleNav = navRoutes.filter((item) => userHasPermission(user, item.permission));
+  const platform = userHasPermission(user, 'platform:read');
+  const companyName = !platform && user?.organization?.name?.trim() ? user.organization.name.trim() : t('app.brand');
+  const companyLogo = !platform && user?.organization?.logoUrl ? resolveUploadUrl(user.organization.logoUrl) : null;
   return (
     <aside className="fixed left-0 top-0 z-40 hidden h-full w-sidebar-width flex-col border-r border-outline-variant bg-inverse-surface text-inverse-on-surface md:flex">
       <div className="flex items-center gap-3 p-6">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/10 ring-1 ring-white/15">
-          <BrandLogo className="h-10 w-10" alt={t('app.brand')} />
+          {companyLogo ? (
+            <img src={companyLogo} alt="" className="h-10 w-10 object-contain" />
+          ) : (
+            <BrandLogo className="h-10 w-10" alt={companyName} />
+          )}
         </div>
-        <div>
-          <h1 className="text-lg font-black leading-none text-primary-fixed-dim">{t('app.brand')}</h1>
+        <div className="min-w-0">
+          <h1 className="truncate text-lg font-black leading-none text-primary-fixed-dim">{companyName}</h1>
           <p className="text-[10px] font-bold uppercase tracking-tighter text-inverse-on-surface/60">{t('app.taglineEnterprise')}</p>
         </div>
       </div>

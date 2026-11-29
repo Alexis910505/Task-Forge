@@ -102,7 +102,7 @@ export class EnvironmentVariables {
   @IsString()
   MS_AUTHORITY?: string;
 
-  /** Correo de invitaciones por API de Brevo (Render gratis bloquea SMTP). */
+  /** Correo de Task Forge, solo para el enlace de la cuenta de informática. */
   @IsOptional()
   @IsString()
   BREVO_API_KEY?: string;

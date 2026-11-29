@@ -152,6 +152,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (access) {
     headers.set('Authorization', `Bearer ${access}`);
   }
+  if (!headers.has('Accept-Language')) {
+    headers.set('Accept-Language', localStorage.getItem('tf_lang') === 'en' ? 'en' : 'es');
+  }
   if (!headers.has('Content-Type') && init.body != null && typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
@@ -178,6 +181,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
       const a = getStoredTokens().access;
       if (a) {
         h2.set('Authorization', `Bearer ${a}`);
+      }
+      if (!h2.has('Accept-Language')) {
+        h2.set('Accept-Language', localStorage.getItem('tf_lang') === 'en' ? 'en' : 'es');
       }
       if (!h2.has('Content-Type') && init.body != null && typeof init.body === 'string') {
         h2.set('Content-Type', 'application/json');

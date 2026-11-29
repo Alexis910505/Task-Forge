@@ -66,14 +66,11 @@ class AppMobileTopBar extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 16),
         child: Row(
           children: [
-            const AppLogo(size: 32),
-            const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                l10n.appTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
+              child: CompanyMark(
+                profile: profile,
+                size: 32,
+                nameStyle: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: scheme.primary,
                   height: 1.1,

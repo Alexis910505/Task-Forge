@@ -17,6 +17,7 @@ import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { ActivityService } from '../activity/activity.service';
 import { AssetsService } from '../assets/assets.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WorkspaceAlertsService } from '../workspace/workspace-alerts.service';
 import { EventsGateway } from '../../websocket/events.gateway';
 import { normalizeDueDate } from '../../core/utils/due-date.util';
 import {
@@ -67,6 +68,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly events: EventsGateway,
     private readonly assets: AssetsService,
+    private readonly alerts: WorkspaceAlertsService,
   ) {}
 
   onModuleInit() {
@@ -422,6 +424,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     this.events.emitToOrganization(organizationId, SocketEvents.DASHBOARD_REFRESH, { reason: 'task.created' });
     this.events.emitTaskUpdated(task.boardId, { type: 'task.created', taskId: task.id });
     await this.spreadToTeams(organizationId, task.id, task.assigneeId, dto.teamIds);
+    await this.alerts.remindIfOverdue(task.id);
     return this.findOne(organizationId, task.id);
   }
 
@@ -492,6 +495,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         data: { scope: TaskTeamScope.ALL },
       });
       await this.prisma.taskTeamMember.deleteMany({ where: { taskId, teamId } });
+      await this.alerts.remindIfOverdue(taskId);
       return this.findOne(organizationId, taskId, actor);
     }
     const picked = await this.prisma.teamMember.findMany({
@@ -513,6 +517,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.taskTeamMember.createMany({
       data: picked.map((member) => ({ taskId, teamId, userId: member.userId })),
     });
+    await this.alerts.remindIfOverdue(taskId);
     return this.findOne(organizationId, taskId, actor);
   }
 
@@ -983,6 +988,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         boardId,
       });
     }
+    await this.alerts.remindIfOverdue(task.id);
     return task;
   }
 

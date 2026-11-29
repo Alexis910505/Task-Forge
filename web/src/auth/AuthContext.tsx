@@ -25,6 +25,7 @@ export type AuthUser = {
     isSystem?: boolean;
   };
   department?: { id: string; name: string } | null;
+  organization?: { name: string; logoUrl?: string | null } | null;
 };
 
 type AuthContextValue = {
@@ -172,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((await me.json()) as AuthUser);
   }, []);
 
-  const login = useCallback(async (input: { organizationSlug: string; email: string; password: string }) => {
+  const login = useCallback(async (input: { organizationSlug: string; email: string; password: string; totp?: string }) => {
     let res: Response;
     try {
       res = await fetch(apiPath('/auth/login'), {
@@ -202,6 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       code?: string;
       enrollToken?: string;
       secret?: string;
+      otpauthUrl?: string;
     };
     if (!res.ok) {
       const nested = data.message && typeof data.message === 'object' && !Array.isArray(data.message) ? data.message : null;
@@ -214,10 +216,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         code?: string;
         enrollToken?: string;
         secret?: string;
+        otpauthUrl?: string;
       };
       err.code = code;
       err.enrollToken = data.enrollToken;
       err.secret = data.secret;
+      err.otpauthUrl = data.otpauthUrl;
       throw err;
     }
     await completeLogin(data);

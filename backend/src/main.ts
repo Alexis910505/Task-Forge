@@ -29,6 +29,10 @@ async function bootstrap() {
     }),
   );
 
+  const trustProxy = process.env.TRUST_PROXY?.trim();
+  if (trustProxy === '1' || trustProxy === 'true') app.set('trust proxy', 1);
+  else if (trustProxy && /^\d+$/.test(trustProxy)) app.set('trust proxy', Number(trustProxy));
+
   const corsOrigin = process.env.CORS_ORIGIN ?? '*';
   app.enableCors({
     origin: corsOrigin === '*' ? true : corsOrigin.split(',').map((o) => o.trim()),
@@ -54,13 +58,15 @@ async function bootstrap() {
     .setVersion('1.0')
     .addBearerAuth()
     .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, document);
+  if (process.env.NODE_ENV !== 'production') {
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('docs', app, document);
+  }
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   const logger = new Logger('Bootstrap');
-  logger.log(`API en http://localhost:${port} (docs: /docs)`);
+  logger.log(`API en http://localhost:${port}${process.env.NODE_ENV === 'production' ? '' : ' (docs: /docs)'}`);
 }
 
 bootstrap();

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { ClientSessionDto } from './client-session.dto';
 
 export class MicrosoftStartQueryDto {
@@ -41,4 +41,16 @@ export class AcceptInvitationDto extends ClientSessionDto {
   @MinLength(8)
   @MaxLength(200)
   password!: string;
+}
+
+export class ForgotPasswordDto {
+  @ApiProperty({ example: 'default' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  organizationSlug!: string;
+
+  @ApiProperty()
+  @IsEmail()
+  email!: string;
 }

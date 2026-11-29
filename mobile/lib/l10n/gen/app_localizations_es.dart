@@ -90,6 +90,30 @@ class AppLocalizationsEs extends AppLocalizations {
       'Guarda el acceso de forma segura en el dispositivo. La contraseña no se almacena.';
 
   @override
+  String get loginCodeLabel => 'Código';
+
+  @override
+  String get loginNewPasswordLabel => 'Nueva contraseña';
+
+  @override
+  String get loginEnrollHint =>
+      'Escanea el código con tu app de autenticación. Si no puedes, copia la clave y confirma el código.';
+
+  @override
+  String get loginForgot => 'Olvidé mi contraseña';
+
+  @override
+  String get loginForgotSent =>
+      'Si ese correo tiene cuenta, le enviamos un enlace para elegir una contraseña nueva.';
+
+  @override
+  String get loginForgotNoMail =>
+      'El servidor todavía no envía correos. Pide el enlace a quien gestiona las cuentas.';
+
+  @override
+  String get loginForgotFailed => 'No se pudo pedir el enlace.';
+
+  @override
   String get genericRequestError => 'No se pudo completar la solicitud';
 
   @override

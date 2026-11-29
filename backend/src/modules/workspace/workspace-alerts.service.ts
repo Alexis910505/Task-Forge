@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, TaskPriority, TaskStatus } from '@prisma/client';
 import { MailService } from '../../core/mail/mail.service';
+import { renderMailTemplate, storedMailLanguage } from '../../core/mail/mail-templates';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { asRecord, readEmailPreferences, readTimezone, zonedParts } from '../../core/security/org-policy';
 import { userCan, type PermissionKey } from '../../core/security/role-permissions';
@@ -8,7 +9,15 @@ import { effectivePermissions } from '../../core/security/role-chain';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WebhookDispatchService } from '../integrations/webhook-dispatch.service';
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+type AlertPerson = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  isActive: boolean;
+};
 
 @Injectable()
 export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
@@ -24,7 +33,7 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     const kick = setTimeout(() => void this.run().catch((err) => this.logger.warn(String(err))), 20_000);
-    this.timer = setInterval(() => void this.run().catch((err) => this.logger.warn(String(err))), HOUR_MS);
+    this.timer = setInterval(() => void this.run().catch((err) => this.logger.warn(String(err))), MINUTE_MS);
     kick.unref?.();
   }
 
@@ -43,10 +52,14 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
       select: { settings: true },
     });
     if (!org || !readEmailPreferences(org.settings).deploymentAlerts) return;
-    const text = `${input.personName}: ${input.change}`;
+    const lang = storedMailLanguage(org.settings);
+    const message = renderMailTemplate(org.settings, 'deployment', {
+      person: input.personName,
+      change: input.change,
+    }, lang);
     const recipients = await this.usersWith(input.organizationId, 'organizations:write', input.actorUserId);
-    await this.notifications.notifyUsers(recipients.map((u) => u.id), 'SYSTEM', 'Alerta de despliegue', text);
-    await this.mailEach(recipients, 'Alerta de despliegue', text, `<p>${escapeHtml(text)}</p>`);
+    await this.notifications.notifyUsers(recipients.map((u) => u.id), 'SYSTEM', message.subject, message.text);
+    await this.mailEach(org.settings, recipients, message);
     await this.webhooks.dispatch(input.organizationId, 'user.deployment', {
       person: input.personName,
       change: input.change,
@@ -64,43 +77,129 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async escalate(organizationId: string, settings: unknown) {
+  /** Avisa ya si esta tarea está vencida y es de prioridad alta o crítica. */
+  async remindIfOverdue(taskId: string) {
+    const task = await this.prisma.task.findUnique({
+      where: { id: taskId },
+      select: { board: { select: { organizationId: true } } },
+    });
+    if (!task) return;
+    const org = await this.prisma.organization.findUnique({
+      where: { id: task.board.organizationId },
+      select: { settings: true },
+    });
+    if (!org || !readEmailPreferences(org.settings).taskEscalations) return;
+    await this.escalate(task.board.organizationId, org.settings, taskId);
+  }
+
+  private async escalate(organizationId: string, settings: unknown, onlyTaskId?: string) {
     const today = zonedParts(readTimezone(settings)).ymd;
     const ledger = asRecord(asRecord(settings).mailLedger);
     const sent = asRecord(ledger.escalated);
     const tasks = await this.prisma.task.findMany({
       where: {
+        ...(onlyTaskId ? { id: onlyTaskId } : {}),
         board: { organizationId },
         priority: { in: [TaskPriority.HIGH, TaskPriority.CRITICAL] },
         dueDate: { lt: new Date() },
         status: { not: TaskStatus.COMPLETED },
-        assigneeId: { not: null },
-        assignee: { isActive: true },
       },
       select: {
         id: true,
         title: true,
-        assignee: { select: { id: true, email: true, firstName: true, lastName: true } },
+        priority: true,
+        assignee: { select: { id: true, email: true, firstName: true, lastName: true, isActive: true } },
+        createdBy: { select: { id: true, email: true, firstName: true, lastName: true, isActive: true } },
+        teams: {
+          select: {
+            scope: true,
+            members: {
+              select: {
+                user: { select: { id: true, email: true, firstName: true, lastName: true, isActive: true } },
+              },
+            },
+            team: {
+              select: {
+                members: {
+                  select: {
+                    user: {
+                      select: {
+                        id: true,
+                        email: true,
+                        firstName: true,
+                        lastName: true,
+                        isActive: true,
+                        role: { select: { name: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     });
-    const fresh = tasks.filter((task) => sent[task.id] !== today);
-    if (fresh.length === 0) return;
+    const pending = tasks.flatMap((task) =>
+      this.overdueRecipients(task)
+        .filter((person) => sent[`${task.id}:${person.id}`] !== today)
+        .map((person) => ({ task, person })),
+    );
+    if (pending.length === 0) return;
     const nextSent = { ...sent };
-    for (const task of fresh) {
-      const person = task.assignee;
-      if (!person) continue;
-      const text = `La tarea «${task.title}» está vencida y es de prioridad alta.`;
-      await this.notifications.createForUser(person.id, 'SYSTEM', 'Tarea vencida', text, { taskId: task.id });
-      await this.mailEach(
-        [{ email: person.email, firstName: person.firstName, lastName: person.lastName }],
-        'Tarea de alta prioridad vencida',
-        text,
-        `<p>${escapeHtml(text)}</p>`,
-      );
-      await this.webhooks.dispatch(organizationId, 'task.overdue', { taskId: task.id, title: task.title });
-      nextSent[task.id] = today;
+    const hooked = new Set<string>();
+    for (const { task, person } of pending) {
+      const lang = storedMailLanguage(settings);
+      const english = lang === 'en';
+      const message = renderMailTemplate(settings, 'overdue', {
+        title: task.title,
+        priority: task.priority === TaskPriority.CRITICAL ? (english ? 'critical' : 'crítica') : english ? 'high' : 'alta',
+        unassigned: task.assignee ? '' : english ? ' It is not assigned to anyone.' : ' No tiene una persona asignada.',
+      }, lang);
+      await this.notifications.createForUser(person.id, 'SYSTEM', message.subject, message.text, { taskId: task.id });
+      await this.mailEach(settings, [person], message);
+      if (!hooked.has(task.id)) {
+        hooked.add(task.id);
+        await this.webhooks.dispatch(organizationId, 'task.overdue', {
+          taskId: task.id,
+          title: task.title,
+          assigneeId: task.assignee?.id ?? null,
+        });
+      }
+      nextSent[`${task.id}:${person.id}`] = today;
     }
     await this.writeLedger(organizationId, settings, { ...ledger, escalated: prune(nextSent, today) });
+  }
+
+  /** Asignado: esa persona. Sin asignar: los operarios elegidos, o el jefe del equipo, o quien la creó. */
+  private overdueRecipients(task: {
+    assignee: AlertPerson | null;
+    createdBy: AlertPerson;
+    teams: {
+      scope: 'ALL' | 'PICKED';
+      members: { user: AlertPerson }[];
+      team: { members: { user: AlertPerson & { role: { name: string } } }[] };
+    }[];
+  }): AlertPerson[] {
+    const people = new Map<string, AlertPerson>();
+    const add = (person: AlertPerson | null | undefined) => {
+      if (person?.isActive) people.set(person.id, person);
+    };
+    if (task.assignee) {
+      add(task.assignee);
+      return [...people.values()];
+    }
+    for (const link of task.teams) {
+      if (link.scope === 'PICKED') {
+        for (const member of link.members) add(member.user);
+        continue;
+      }
+      const members = link.team.members.map((member) => member.user);
+      const leads = members.filter((member) => member.role.name === 'TEAM_LEAD');
+      for (const member of leads.length ? leads : members) add(member);
+    }
+    if (people.size === 0) add(task.createdBy);
+    return [...people.values()];
   }
 
   private async weekly(organizationId: string, orgName: string, settings: unknown) {
@@ -122,10 +221,15 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.asset.count({ where: { organizationId, status: 'OPERATIONAL' } }),
     ]);
-    const text = `${orgName}: ${completed} tareas completadas en 7 días, ${overdue} vencidas, ${assets} activos en uso.`;
+    const message = renderMailTemplate(settings, 'weekly', {
+      org: orgName,
+      completed: String(completed),
+      overdue: String(overdue),
+      assets: String(assets),
+    }, storedMailLanguage(settings));
     const recipients = await this.usersWith(organizationId, 'reports:read');
-    await this.notifications.notifyUsers(recipients.map((u) => u.id), 'SYSTEM', 'Analítica semanal', text);
-    await this.mailEach(recipients, 'Analítica semanal', text, `<p>${escapeHtml(text)}</p>`);
+    await this.notifications.notifyUsers(recipients.map((u) => u.id), 'SYSTEM', message.subject, message.text);
+    await this.mailEach(settings, recipients, message);
     await this.writeLedger(organizationId, settings, { ...ledger, weeklySentOn: clock.ymd });
   }
 
@@ -159,19 +263,18 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async mailEach(
+    settings: unknown,
     people: { email: string; firstName: string; lastName: string }[],
-    subject: string,
-    text: string,
-    html: string,
+    message: { subject: string; text: string; html: string },
   ) {
-    if (!this.mail.enabled) return;
+    if (!this.mail.companyReady(settings)) return;
     for (const person of people) {
-      await this.mail.send({
+      await this.mail.sendCompany(settings, {
         to: person.email,
         toName: `${person.firstName} ${person.lastName}`.trim(),
-        subject,
-        text,
-        html,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
       });
     }
   }
@@ -198,8 +301,4 @@ function shiftDays(ymd: string, days: number): string {
   const date = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char);
 }
