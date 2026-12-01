@@ -8,8 +8,8 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    # Despliega solo cuando pasan los checks de GitHub Actions (.github/workflows/ci-deploy.yml)
-    autoDeployTrigger: checksPass
+    # Cada push a main publica la API. No espera a que la web también pase.
+    autoDeployTrigger: commit
     envVars:
       - key: NODE_ENV
         value: production

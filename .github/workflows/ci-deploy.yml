@@ -1,6 +1,6 @@
-# Revisa la API y la web en cada push y pull request.
-# En push a main, si todo pasa: publica la web en Firebase Hosting.
-# La API la despliega Render solo, cuando estos checks pasan (Auto-Deploy "After CI Checks Pass").
+# En cada push y pull request compila la API y la web.
+# Al llegar un commit a main, cada parte se publica sola si su compilación pasa:
+# la web en Firebase y la API en Render. Una no espera a la otra.
 name: CI y despliegue
 
 on:
@@ -63,7 +63,7 @@ jobs:
   deploy-web:
     name: Publicar web (Firebase)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [api, web]
+    needs: [web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

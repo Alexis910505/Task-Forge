@@ -86,12 +86,11 @@ flutter run --dart-define=API_BASE=https://taskforge-api-rolx.onrender.com
 
 ## Desplegar
 
-Se trabaja en local. **Todo push a `main` se publica solo** si pasa la revisión:
+Se trabaja en local. **Todo push a `main` se publica solo:**
 
 1. GitHub Actions ([ci-deploy.yml](.github/workflows/ci-deploy.yml)) compila la API y la web.
-2. Si algo falla, no se publica nada. Lo ves en la pestaña *Actions* de GitHub.
-3. Si todo pasa, la web se publica en Firebase y Render despliega la API (*Auto-Deploy: After CI Checks Pass*).
-4. Al arrancar, la API aplica sola las migraciones pendientes de Prisma ([migrate-and-start.js](backend/scripts/migrate-and-start.js)), por la conexión directa de Neon. Si una migración falla, Render mantiene la versión anterior.
+2. Si la web compila, se publica en Firebase. Si la API compila, Render la publica al llegar el commit. Una no espera a la otra. Si una compilación falla, esa parte no sale y se ve en la pestaña *Actions* de GitHub.
+3. Al arrancar, la API aplica sola las migraciones pendientes de Prisma ([migrate-and-start.js](backend/scripts/migrate-and-start.js)), por la conexión directa de Neon. Si una migración falla, Render mantiene la versión anterior.
 
 Un deploy completo tarda unos 5–10 minutos. La app móvil no se publica sola: hay que compilar el APK.
 

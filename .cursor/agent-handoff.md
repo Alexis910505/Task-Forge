@@ -29,7 +29,7 @@ Rama: `feature/super-admin-controles`. Usuario de prueba de informática: `infor
 ## Decisiones que no hay que volver a preguntar
 
 - Los cambios no aflojan la seguridad del sitio. Al cerrar un cambio, mirar si abre un hueco y cerrarlo si se puede. La lista de redes usa la IP real de la conexión. El encabezado del proxy solo cuenta si el servidor tiene TRUST_PROXY, porque si no cualquiera finge una IP permitida.
-- Los cambios de roles se prueban en local. Producción se despliega al subir a la rama principal.
+- Los cambios de roles se prueban en local. Al mezclar a `main`, la web se publica sola en Firebase si compila, y la API se publica sola en Render al llegar el commit. Una no espera a la otra. Si una compilación falla, esa parte no sale.
 - El nombre del rol es estático, no bilingüe.
 - Roles por defecto que se están definiendo: administrador, operario, y el rol IT (por debajo del super admin, control informático). Se ajustan de uno en uno.
 - En todo el repaso, lo que se ve o se puede hacer lo marca un permiso del listado, no el nombre del rol. Vale para el operario, el jefe de equipo y los roles que sigan. Una empresa puede marcarlo distinto. El super admin no tiene el resto de permisos: solo ve la estadística de la aplicación. La ficha de la empresa (nombre, zona horaria, logo e icono) la cambian el super admin, desde Estadística, y quien tiene «Configurar la empresa».
