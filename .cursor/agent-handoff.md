@@ -12,6 +12,7 @@ Rama: `feature/super-admin-controles`. Usuario de prueba de informática: `infor
 
 ## Hecho en este repaso
 
+- En el sitio publicado, los roles de la empresa `default` quedaron con la misma distribución que en local: Super Admin, Informática, jefe de departamento, supervisor, jefe de equipo y operario. Informática no estaba y se creó. Las personas de prueba siguen solo en local.
 - Login: el campo de contraseña tiene el icono para verla u ocultarla.
 - Trabajo del operario: solo sus datos.
 - Listado de tareas: ve todos los proyectos (permiso «Ver proyectos»). Dentro de cada proyecto solo sus tareas, las «para todos» y las que creó él (permiso «Ver tareas de otras personas» desmarcado).
@@ -65,4 +66,4 @@ Rama: `feature/super-admin-controles`. Usuario de prueba de informática: `infor
 
 ## Siguiente
 
-El correo del servidor ya está en local. El código de entrada ya se muestra como QR. Las redes permitidas aceptan IPv4 e IPv6. Un webhook que no responde se reintenta a los 30 segundos y a los 2 minutos, con la misma firma. Un rechazo del otro sistema no se repite. El gráfico de informes agrupa por semana de calendario de la empresa. No se puede crear otro equipo con el mismo nombre en la empresa. Actividad está en el menú de quien tiene «Ver actividad». Seguir con lo que nombre el usuario.
+La web no se había publicado porque Estadística no compilaba. Ese error ya está corregido; el sitio se actualiza cuando pasa la publicación. El correo del servidor ya está en local. El código de entrada ya se muestra como QR. Las redes permitidas aceptan IPv4 e IPv6. Un webhook que no responde se reintenta a los 30 segundos y a los 2 minutos, con la misma firma. Un rechazo del otro sistema no se repite. El gráfico de informes agrupa por semana de calendario de la empresa. No se puede crear otro equipo con el mismo nombre en la empresa. Actividad está en el menú de quien tiene «Ver actividad». Seguir con lo que nombre el usuario.

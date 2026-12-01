@@ -42,7 +42,11 @@ type Stats = {
   changes: { id: string; summary: string; createdAt: string; actor: string }[];
 };
 
-const CARDS: { key: keyof Stats; label: string; hint?: keyof Stats }[] = [
+type StatCount = {
+  [K in keyof Stats]: Stats[K] extends number ? K : never;
+}[keyof Stats];
+
+const CARDS: { key: StatCount; label: string; hint?: StatCount }[] = [
   { key: 'users', label: 'stats.users', hint: 'usersActive' },
   { key: 'tasks', label: 'stats.tasks' },
   { key: 'tasksOpen', label: 'stats.tasksOpen' },
