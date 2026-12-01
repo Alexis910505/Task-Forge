@@ -100,6 +100,15 @@ class AppLocalizationsEs extends AppLocalizations {
       'Escanea el código con tu app de autenticación. Si no puedes, copia la clave y confirma el código.';
 
   @override
+  String get loginShowPassword => 'Ver contraseña';
+
+  @override
+  String get loginHidePassword => 'Ocultar contraseña';
+
+  @override
+  String get loginDevSuperAdmin => 'Super Admin · admin@taskforge.local';
+
+  @override
   String get loginForgot => 'Olvidé mi contraseña';
 
   @override

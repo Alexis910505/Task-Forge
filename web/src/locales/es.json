@@ -23,6 +23,7 @@
   "login": {
     "title": "Bienvenido",
     "subtitle": "Inicia sesión para continuar",
+    "devSuperAdmin": "Super Admin · admin@taskforge.local",
     "email": "Correo",
     "password": "Contraseña",
     "signIn": "Entrar",

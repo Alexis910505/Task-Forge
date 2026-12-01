@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/services.dart';
@@ -28,6 +29,8 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
   String? _notice;
   bool _keepSignedIn = true;
+  bool _showPassword = false;
+  bool _showNewPassword = false;
   _LoginStep _step = _LoginStep.password;
   final _totp = TextEditingController();
   String? _enrollToken;
@@ -38,6 +41,10 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    if (kDebugMode) {
+      _email.text = 'admin@taskforge.local';
+      _password.text = 'Admin123!';
+    }
     Get.find<AuthController>().microsoftEnabled().then((on) {
       if (mounted) setState(() => _microsoft = on);
     });
@@ -284,6 +291,17 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                           textAlign: TextAlign.center,
                         ),
+                        if (kDebugMode) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.loginDevSuperAdmin,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                         const SizedBox(height: 28),
                         Text(
                           l10n.emailLabel.toUpperCase(),
@@ -315,13 +333,18 @@ class _LoginPageState extends State<LoginPage> {
                         const SizedBox(height: 8),
                         TextField(
                           controller: _password,
-                          obscureText: true,
+                          obscureText: !_showPassword,
                           decoration: InputDecoration(
                             hintText: '••••••••',
                             prefixIcon: Icon(
                               Icons.lock_outline,
                               color: scheme.onSurfaceVariant,
                               size: 22,
+                            ),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _showPassword = !_showPassword),
+                              icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                              tooltip: _showPassword ? l10n.loginHidePassword : l10n.loginShowPassword,
                             ),
                           ),
                         ),
@@ -342,8 +365,15 @@ class _LoginPageState extends State<LoginPage> {
                           const SizedBox(height: 8),
                           TextField(
                             controller: _newPassword,
-                            obscureText: true,
-                            decoration: const InputDecoration(hintText: '••••••••'),
+                            obscureText: !_showNewPassword,
+                            decoration: InputDecoration(
+                              hintText: '••••••••',
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(() => _showNewPassword = !_showNewPassword),
+                                icon: Icon(_showNewPassword ? Icons.visibility_off : Icons.visibility),
+                                tooltip: _showNewPassword ? l10n.loginHidePassword : l10n.loginShowPassword,
+                              ),
+                            ),
                           ),
                         ],
                         if (_step == _LoginStep.enroll && _enrollSecret != null) ...[

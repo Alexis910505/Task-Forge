@@ -111,6 +111,9 @@ export function LoginPage() {
           </div>
           <h1 className="text-xl font-semibold text-on-surface">{t('login.title')}</h1>
           <p className="mt-1 text-sm text-on-surface-variant">{t('login.subtitle')}</p>
+          {import.meta.env.DEV ? (
+            <p className="mt-3 text-xs font-semibold text-on-surface">{t('login.devSuperAdmin')}</p>
+          ) : null}
         </div>
 
         {error ? (
@@ -134,6 +137,7 @@ export function LoginPage() {
               type="email"
               autoComplete="username"
               value={email}
+              title={email}
               onChange={(ev) => setEmail(ev.target.value)}
               className="w-full rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-sm outline-none ring-primary focus:border-transparent focus:ring-2"
               placeholder={t('login.emailPlaceholder')}

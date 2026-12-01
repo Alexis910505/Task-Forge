@@ -266,6 +266,24 @@ abstract class AppLocalizations {
   /// **'Scan the code with your authenticator app. If you cannot, copy the key and confirm the code.'**
   String get loginEnrollHint;
 
+  /// No description provided for @loginShowPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Show password'**
+  String get loginShowPassword;
+
+  /// No description provided for @loginHidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get loginHidePassword;
+
+  /// No description provided for @loginDevSuperAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Super Admin · admin@taskforge.local'**
+  String get loginDevSuperAdmin;
+
   /// No description provided for @loginForgot.
   ///
   /// In en, this message translates to:
