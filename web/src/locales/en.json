@@ -833,7 +833,7 @@
       },
       "activity_read_all": {
         "label": "Organization-wide activity",
-        "hint": "Without it they only see activity on their own tasks"
+        "hint": "They also see the last connection of the roles below theirs. Without it they only see activity on their own tasks"
       },
       "roles_write": {
         "label": "Manage lower roles",
@@ -925,7 +925,10 @@
     "title": "Activity",
     "subtitle": "Last 50 updates across your organization",
     "backToDashboard": "Back to dashboard",
-    "subtitleMine": "Latest updates on your tasks"
+    "subtitleMine": "Latest updates on your tasks",
+    "lastSeenTitle": "Last connection",
+    "lastSeenEmpty": "There is nobody with a role below yours.",
+    "neverSeen": "No connection recorded"
   },
   "notifications": {
     "title": "Notifications",

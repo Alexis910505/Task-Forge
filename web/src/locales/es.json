@@ -833,7 +833,7 @@
       },
       "activity_read_all": {
         "label": "Actividad de toda la organización",
-        "hint": "Sin esto solo ve la actividad de sus tareas"
+        "hint": "También ve la última conexión de los roles por debajo del suyo. Sin esto solo ve la actividad de sus tareas"
       },
       "roles_write": {
         "label": "Gestionar roles menores",
@@ -925,7 +925,10 @@
     "title": "Actividad",
     "subtitle": "Últimas 50 actualizaciones de tu organización",
     "backToDashboard": "Volver al panel",
-    "subtitleMine": "Últimas actualizaciones de tus tareas"
+    "subtitleMine": "Últimas actualizaciones de tus tareas",
+    "lastSeenTitle": "Última conexión",
+    "lastSeenEmpty": "No hay personas con un rol por debajo del tuyo.",
+    "neverSeen": "Sin conexión registrada"
   },
   "notifications": {
     "title": "Notificaciones",

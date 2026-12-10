@@ -29,6 +29,13 @@ export class ActivityController {
     );
   }
 
+  @Get('connections')
+  @RequirePermissions('activity:read_all')
+  @ApiOperation({ summary: 'Última conexión de las personas con un rol por debajo del propio' })
+  connections(@Req() req: Request & { user: RequestUser }) {
+    return this.activity.findConnections(req.user);
+  }
+
   @Get('task/:taskId')
   @RequirePermissions('activity:read')
   @ApiOperation({ summary: 'Historial de una tarea' })

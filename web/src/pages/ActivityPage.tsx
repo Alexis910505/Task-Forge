@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { activityIcon, activityTimelineMessage } from '@/lib/activityMessage';
 import { apiJson } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/relativeTime';
+import { roleLabel } from '@/lib/roleLabels';
 
 type ActivityRow = {
   id: string;
@@ -15,6 +16,14 @@ type ActivityRow = {
   createdAt: string;
   user?: { id: string; firstName: string; lastName: string; email: string } | null;
   task?: { id: string; title: string } | null;
+};
+
+type ConnectionRow = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  lastSeenAt: string | null;
+  role: { name: string };
 };
 
 export function ActivityPage() {
@@ -25,10 +34,19 @@ export function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const canSeeConnections = userHasPermission(user, 'activity:read_all');
+  const [connections, setConnections] = useState<ConnectionRow[] | null>(null);
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await apiJson<ActivityRow[]>('/activity/recent');
+    const [res, conn] = await Promise.all([
+      apiJson<ActivityRow[]>('/activity/recent'),
+      canSeeConnections ? apiJson<ConnectionRow[]>('/activity/connections') : null,
+    ]);
     setLoading(false);
+    setConnections(conn?.ok ? (conn.data ?? []) : null);
+    setConnectionsError(conn && !conn.ok ? t('common.loadError', { status: conn.status }) : null);
     if (!res.ok) {
       setError(t('common.loadError', { status: res.status }));
       setItems([]);
@@ -36,7 +54,7 @@ export function ActivityPage() {
     }
     setError(null);
     setItems(res.data ?? []);
-  }, [t]);
+  }, [t, canSeeConnections]);
 
   useEffect(() => {
     void load();
@@ -46,7 +64,7 @@ export function ActivityPage() {
     <div>
       <PageHeader
         title={t('activity.title')}
-        subtitle={userHasPermission(user, 'activity:read_all') ? t('activity.subtitle') : t('activity.subtitleMine')}
+        subtitle={canSeeConnections ? t('activity.subtitle') : t('activity.subtitleMine')}
         actions={
           <Link
             to="/dashboard"
@@ -58,7 +76,43 @@ export function ActivityPage() {
       />
       {loading ? <p className="text-sm text-on-surface-variant">{t('common.loading')}</p> : null}
       {error ? <p className="text-sm text-error">{error}</p> : null}
-      <ul className="mt-6 divide-y divide-outline-variant rounded-xl border border-outline-variant bg-surface-container-lowest">
+      <div className={canSeeConnections ? 'mt-6 grid items-start gap-6 lg:grid-cols-3' : 'mt-6'}>
+      {canSeeConnections ? (
+        <section className="rounded-xl border border-outline-variant bg-surface-container-lowest lg:order-2">
+          <h2 className="border-b border-outline-variant px-6 py-4 text-xs font-bold uppercase tracking-wide text-on-surface-variant">
+            {t('activity.lastSeenTitle')}
+          </h2>
+          {connectionsError ? <p className="p-6 text-sm text-error">{connectionsError}</p> : null}
+          {connections?.length === 0 ? (
+            <p className="p-6 text-sm text-on-surface-variant">{t('activity.lastSeenEmpty')}</p>
+          ) : null}
+          <ul className="max-h-80 divide-y divide-outline-variant overflow-y-auto lg:max-h-[70vh]">
+            {(connections ?? []).map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-6 py-3">
+                <Avatar
+                  initials={`${p.firstName[0] ?? ''}${p.lastName[0] ?? ''}`.toUpperCase() || '?'}
+                  className="h-9 w-9 shrink-0 text-xs"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-on-surface">{`${p.firstName} ${p.lastName}`.trim()}</p>
+                  <p className="text-xs text-on-surface-variant">{roleLabel(p.role, t)}</p>
+                </div>
+                {p.lastSeenAt ? (
+                  <div className="shrink-0 text-end">
+                    <p className="text-xs font-semibold text-on-surface">{formatRelativeTime(p.lastSeenAt, locale)}</p>
+                    <p className="text-[11px] text-on-surface-variant">
+                      {new Date(p.lastSeenAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="shrink-0 text-xs text-on-surface-variant">{t('activity.neverSeen')}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <ul className={`${canSeeConnections ? 'lg:col-span-2 ' : ''}divide-y divide-outline-variant rounded-xl border border-outline-variant bg-surface-container-lowest`}>
         {items.length === 0 && !loading ? (
           <li className="p-6 text-center text-on-surface-variant">{t('dashboard.noActivity')}</li>
         ) : null}
@@ -96,6 +150,7 @@ export function ActivityPage() {
           );
         })}
       </ul>
+      </div>
     </div>
   );
 }
