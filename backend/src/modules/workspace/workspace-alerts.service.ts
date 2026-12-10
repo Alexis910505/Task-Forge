@@ -41,7 +41,24 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /**
+   * Avisa de un cambio de personal. Nunca lanza: quien la llama no espera el resultado,
+   * y un error sin capturar aquí apagaría la API entera.
+   */
   async deploymentChanged(input: {
+    organizationId: string;
+    actorUserId?: string;
+    personName: string;
+    change: string;
+  }): Promise<void> {
+    try {
+      await this.sendDeploymentChanged(input);
+    } catch (err) {
+      this.logger.error(`No se pudo avisar del cambio de personal: ${String(err)}`);
+    }
+  }
+
+  private async sendDeploymentChanged(input: {
     organizationId: string;
     actorUserId?: string;
     personName: string;
@@ -77,8 +94,19 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Avisa ya si esta tarea está vencida y es de prioridad alta o crítica. */
-  async remindIfOverdue(taskId: string) {
+  /**
+   * Avisa ya si esta tarea está vencida y es de prioridad alta o crítica.
+   * Nunca lanza: la tarea ya está guardada y un aviso fallido no debe dar error.
+   */
+  async remindIfOverdue(taskId: string): Promise<void> {
+    try {
+      await this.sendOverdueReminder(taskId);
+    } catch (err) {
+      this.logger.error(`No se pudo avisar de la tarea vencida ${taskId}: ${String(err)}`);
+    }
+  }
+
+  private async sendOverdueReminder(taskId: string) {
     const task = await this.prisma.task.findUnique({
       where: { id: taskId },
       select: { board: { select: { organizationId: true } } },
