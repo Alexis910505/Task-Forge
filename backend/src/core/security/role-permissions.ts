@@ -254,6 +254,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
   DEPT_HEAD: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'users:manage_operators',
     'departments:read',
     'departments:write',
@@ -287,6 +288,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
   SUPERVISOR: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:read_department',
     'teams:write',
@@ -314,6 +316,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
   TEAM_LEAD: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:write',
     'projects:read',

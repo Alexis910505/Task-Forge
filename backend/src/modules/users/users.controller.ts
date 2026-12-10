@@ -86,6 +86,8 @@ export class UsersController {
     return this.users.invite(req.user.organizationId, id, {
       userId: req.user.userId,
       role: req.user.role,
+      permissions: req.user.permissions,
+      departmentId: req.user.departmentId,
       name: await this.users.displayName(req.user.userId),
     }, mailLanguage(req.headers['accept-language']));
   }
@@ -114,6 +116,7 @@ export class UsersController {
       userId: req.user.userId,
       role: req.user.role,
       permissions: req.user.permissions,
+      departmentId: req.user.departmentId,
     });
   }
 }

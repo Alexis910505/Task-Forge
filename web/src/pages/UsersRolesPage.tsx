@@ -98,7 +98,11 @@ export function UsersRolesPage() {
     userHasPermission(currentUser, 'users:manage_operators') &&
     !userHasPermission(currentUser, 'users:assign_roles') &&
     !managesAccess;
-  const canCreateUsers = managesAccess || operatorOnly;
+  // «Asignar otros roles»: crea usuarios de cualquier rol por debajo del suyo.
+  const canCreateUsers =
+    managesAccess ||
+    operatorOnly ||
+    (userHasPermission(currentUser, 'users:write') && userHasPermission(currentUser, 'users:assign_roles'));
   // Super Admin o IT pueden cambiar correo y contraseña de otros usuarios.
   const canEditCredentials = managesAccess;
   const seeAllRoles = userHasPermission(currentUser, 'roles:read_all');

@@ -20,6 +20,7 @@ const _rolePermissions = <String, List<String>>{
   'DEPT_HEAD': [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'users:manage_operators',
     'departments:read',
     'departments:write',
@@ -52,6 +53,7 @@ const _rolePermissions = <String, List<String>>{
   'SUPERVISOR': [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:read_department',
     'teams:write',
@@ -78,6 +80,7 @@ const _rolePermissions = <String, List<String>>{
   'TEAM_LEAD': [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:write',
     'projects:read',

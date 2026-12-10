@@ -696,8 +696,8 @@
         "hint": "Dar de alta, editar o quitar personas"
       },
       "users_assign_roles": {
-        "label": "Asignar otros roles",
-        "hint": "Al crear un usuario puede elegir roles por debajo del suyo, no solo el de operario"
+        "label": "Crear usuarios de roles menores",
+        "hint": "Puede crear usuarios de cualquier rol por debajo del suyo, en su departamento. El jefe de equipo, por ejemplo, crea operarios"
       },
       "users_manage_operators": {
         "label": "Gestionar operarios",

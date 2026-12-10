@@ -82,12 +82,13 @@ export class UsersService {
   async invite(organizationId: string, id: string, actor: ActorRef & { name?: string }, lang: 'es' | 'en' = 'es') {
     const target = await this.prisma.user.findFirst({
       where: { id, organizationId },
-      select: { id: true, inviteExpiresAt: true, role: { select: { name: true } } },
+      select: { id: true, inviteExpiresAt: true, departmentId: true, role: { select: { name: true } } },
     });
     if (!target) throw new NotFoundException();
     if (!canManageUserByHierarchy(actor.role, actor.userId, target.role.name, target.id)) {
       throw new ForbiddenException();
     }
+    this.assertSameDepartment(actor, target);
     const invitation = await this.invitations.invite(
       organizationId,
       id,
@@ -552,6 +553,17 @@ export class UsersService {
     return updated;
   }
 
+  /** Quien está limitado a su departamento no gestiona a personas de otro. */
+  private assertSameDepartment(actor: ActorRef, target: { id: string; departmentId: string | null }) {
+    if (actor.userId === target.id) return;
+    const bound =
+      isDepartmentBoundRole(actor.role) ||
+      (userCan(actor, 'departments:write') && !userCan(actor, 'departments:write_all'));
+    if (bound && (!actor.departmentId || target.departmentId !== actor.departmentId)) {
+      throw new ForbiddenException('Solo puedes gestionar personas de tu departamento');
+    }
+  }
+
   async remove(organizationId: string, id: string, actor: ActorRef) {
     if (actor.userId === id) {
       throw new ForbiddenException('No puedes eliminar tu propia cuenta');
@@ -560,6 +572,7 @@ export class UsersService {
       where: { id, organizationId },
       select: {
         id: true,
+        departmentId: true,
         role: { select: { name: true } },
       },
     });
@@ -573,6 +586,12 @@ export class UsersService {
       throw new ForbiddenException(
         'Solo puedes eliminar usuarios con un rol inferior al tuyo',
       );
+    }
+    this.assertSameDepartment(actor, target);
+    // Las tareas que creó no se pierden: con ellas, se desactiva en lugar de borrar.
+    const createdTasks = await this.prisma.task.count({ where: { createdById: id } });
+    if (createdTasks > 0) {
+      throw new ConflictException('Esta persona creó tareas y no se puede borrar. Desactívala para quitarle el acceso');
     }
     await this.prisma.user.delete({ where: { id } });
     return { deleted: true };
