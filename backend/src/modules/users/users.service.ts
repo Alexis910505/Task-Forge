@@ -579,9 +579,8 @@ export class UsersService {
     if (!target) {
       throw new NotFoundException();
     }
-    // «Gestionar operarios» sigue sin borrar, aunque ahora también cree otros roles.
-    if (userCan(actor, 'users:manage_operators') && !isAccessManagerRole(actor.role)) {
-      throw new ForbiddenException('No puedes eliminar usuarios. Cambia su estado');
+    if (managesOperatorsOnly(actor)) {
+      throw new ForbiddenException('No puedes eliminar usuarios. Cambia el estado del operario');
     }
     if (!canManageOtherUserByHierarchy(actor.role, target.role.name)) {
       throw new ForbiddenException(
@@ -589,6 +588,11 @@ export class UsersService {
       );
     }
     this.assertSameDepartment(actor, target);
+    // Las tareas que creó no se pierden: con ellas, se desactiva en lugar de borrar.
+    const createdTasks = await this.prisma.task.count({ where: { createdById: id } });
+    if (createdTasks > 0) {
+      throw new ConflictException('Esta persona creó tareas y no se puede borrar. Desactívala para quitarle el acceso');
+    }
     await this.prisma.user.delete({ where: { id } });
     return { deleted: true };
   }
