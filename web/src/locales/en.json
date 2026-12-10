@@ -696,8 +696,8 @@
         "hint": "Add, edit, or remove people"
       },
       "users_assign_roles": {
-        "label": "Assign other roles",
-        "hint": "When creating a user, can choose roles below their own, not only the operator"
+        "label": "Create users with lower roles",
+        "hint": "Can create users of any role below their own, in their department. A team lead, for example, creates workers"
       },
       "users_manage_operators": {
         "label": "Manage operators",

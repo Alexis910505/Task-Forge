@@ -65,6 +65,7 @@ export const ROLE_PERMISSIONS = {
   DEPT_HEAD: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'users:manage_operators',
     'departments:read',
     'departments:write',
@@ -97,6 +98,7 @@ export const ROLE_PERMISSIONS = {
   SUPERVISOR: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:read_department',
     'teams:write',
@@ -123,6 +125,7 @@ export const ROLE_PERMISSIONS = {
   TEAM_LEAD: [
     'users:read',
     'users:write',
+    'users:assign_roles',
     'teams:read',
     'teams:write',
     'projects:read',

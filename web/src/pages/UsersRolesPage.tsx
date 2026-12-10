@@ -98,7 +98,12 @@ export function UsersRolesPage() {
     userHasPermission(currentUser, 'users:manage_operators') &&
     !userHasPermission(currentUser, 'users:assign_roles') &&
     !managesAccess;
-  const canCreateUsers = managesAccess || operatorOnly;
+  // «Asignar otros roles»: crea usuarios de cualquier rol por debajo del suyo.
+  const canCreateUsers =
+    managesAccess ||
+    operatorOnly ||
+    (userHasPermission(currentUser, 'users:write') && userHasPermission(currentUser, 'users:assign_roles'));
+  const canDeleteUsers = managesAccess || !userHasPermission(currentUser, 'users:manage_operators');
   // Super Admin o IT pueden cambiar correo y contraseña de otros usuarios.
   const canEditCredentials = managesAccess;
   const seeAllRoles = userHasPermission(currentUser, 'roles:read_all');
@@ -875,7 +880,7 @@ export function UsersRolesPage() {
                             >
                               <span className="material-symbols-outlined text-xl">edit</span>
                             </button>
-                            {!operatorOnly && canDeleteUserByHierarchy(currentUser, u) ? (
+                            {canDeleteUsers && canDeleteUserByHierarchy(currentUser, u) ? (
                               <button
                                 type="button"
                                 onClick={() => void deleteUser(u)}
