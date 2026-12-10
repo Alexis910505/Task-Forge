@@ -39,7 +39,7 @@ export function TopBar() {
             <span className="material-symbols-outlined">notifications</span>
             {unreadCount > 0 ? (
               <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1 text-[9px] font-bold text-on-error">
-                {unreadCount > 9 ? '9+' : unreadCount}
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             ) : null}
           </Link>
