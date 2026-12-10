@@ -6,6 +6,8 @@ export type PermissionKey =
   | 'users:assign_roles'
   /** Crear usuarios operario y cambiar los permisos de ese rol. */
   | 'users:manage_operators'
+  /** Crear, editar y borrar roles por debajo del suyo. */
+  | 'roles:write'
   /** Ver y editar todos los roles. Sin él, solo los que están por debajo. */
   | 'roles:read_all'
   | 'departments:read'
@@ -104,6 +106,11 @@ export function managesOperatorsOnly(user: {
   );
 }
 
+/** Nivel con el que se aplican las reglas: un rol propio cuenta como el de fábrica al que equivale. */
+export function roleLevel(role: { name: string; level: string | null }): string {
+  return role.level ?? role.name;
+}
+
 export function getRoleRank(role: string | undefined): number | null {
   if (!role || !(role in SYSTEM_ROLE_RANK)) {
     return null;
@@ -187,6 +194,7 @@ export const ALL_PERMISSIONS: PermissionKey[] = [
   'users:write',
   'users:assign_roles',
   'users:manage_operators',
+  'roles:write',
   'roles:read_all',
   'departments:read',
   'departments:write',
@@ -240,6 +248,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'roles:read_all',
     'departments:read',
     'departments:write',
@@ -255,6 +264,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'users:manage_operators',
     'departments:read',
     'departments:write',
@@ -289,6 +299,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'teams:read',
     'teams:read_department',
     'teams:write',
@@ -317,6 +328,7 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleName, PermissionKey[]> = 
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'teams:read',
     'teams:write',
     'projects:read',

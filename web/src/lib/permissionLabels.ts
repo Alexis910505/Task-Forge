@@ -52,7 +52,7 @@ const PERMISSION_GROUPS: { id: string; labelKey: string; permissions: readonly s
   {
     id: 'users',
     labelKey: 'nav.users',
-    permissions: ['users:read', 'users:write', 'users:assign_roles', 'users:manage_operators', 'roles:read_all'],
+    permissions: ['users:read', 'users:write', 'users:assign_roles', 'users:manage_operators', 'roles:write', 'roles:read_all'],
   },
   {
     id: 'reports',

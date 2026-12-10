@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RequestUser } from './jwt.strategy';
+import { roleLevel } from '../security/role-permissions';
 
 type JwtPayload = {
   sub: string;
@@ -59,7 +60,7 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, 'jwt-refresh'
     return {
       userId: user.id,
       email: user.email,
-      role: user.role.name,
+      role: roleLevel(user.role),
       permissions: user.role.permissions ?? [],
       organizationId: user.organizationId,
       organizationSlug: user.organization.slug,

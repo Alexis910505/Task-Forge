@@ -4,6 +4,7 @@ import { departmentListWhere, resolveAccessScope } from '../../core/security/acc
 import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { CreateDepartmentDto } from './dto/create-department.dto';
+import { roleLevel } from '../../core/security/role-permissions';
 
 export type DepartmentStatus = 'ACTIVE' | 'REVIEW';
 
@@ -34,7 +35,7 @@ export class DepartmentsService {
               firstName: true,
               lastName: true,
               email: true,
-              role: { select: { name: true } },
+              role: { select: { name: true, level: true } },
             },
           },
         },
@@ -122,7 +123,7 @@ export class DepartmentsService {
       }
 
       const manager =
-        dept.users.find((u) => u.role.name === 'DEPT_HEAD') ??
+        dept.users.find((u) => roleLevel(u.role) === 'DEPT_HEAD') ??
         (user.role === 'ADMIN' ? dept.users.find((u) => u.role.name === 'ADMIN') : undefined) ??
         dept.users.find((u) => u.role.name !== 'ADMIN') ??
         null;

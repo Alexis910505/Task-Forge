@@ -1,7 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../../core/decorators/permissions.decorator';
-import { Roles } from '../../core/decorators/roles.decorator';
 import type { Request } from 'express';
 import { RequestUser } from '../../core/strategies/jwt.strategy';
 import { CreateRoleDto } from './dto/create-role.dto';
@@ -32,15 +31,17 @@ export class RolesController {
   }
 
   @Post()
-  @Roles('ADMIN', 'IT')
-  @RequirePermissions('users:write')
-  @ApiOperation({ summary: 'Crear rol custom (solo administrador)' })
+  @RequirePermissions('roles:write')
+  @ApiOperation({ summary: 'Crear un rol por debajo del propio' })
   create(@Req() req: Request & { user: RequestUser }, @Body() dto: CreateRoleDto) {
-    return this.roles.create(req.user.organizationId, dto, req.user.role);
+    return this.roles.create(req.user.organizationId, dto, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+    });
   }
 
   @Patch(':id')
-  @RequirePermissions('users:write')
+  @RequirePermissions('roles:write')
   @ApiOperation({ summary: 'Actualizar nombre o permisos del rol' })
   update(
     @Req() req: Request & { user: RequestUser },
@@ -54,10 +55,12 @@ export class RolesController {
   }
 
   @Delete(':id')
-  @Roles('ADMIN', 'IT')
-  @RequirePermissions('users:write')
-  @ApiOperation({ summary: 'Eliminar rol sin usuarios, excepto ADMIN (solo administrador)' })
+  @RequirePermissions('roles:write')
+  @ApiOperation({ summary: 'Eliminar un rol sin usuarios por debajo del propio' })
   remove(@Req() req: Request & { user: RequestUser }, @Param('id') id: string) {
-    return this.roles.remove(req.user.organizationId, id, req.user.role);
+    return this.roles.remove(req.user.organizationId, id, {
+      role: req.user.role,
+      permissions: req.user.permissions,
+    });
   }
 }

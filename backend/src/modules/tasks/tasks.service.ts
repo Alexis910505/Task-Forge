@@ -27,6 +27,7 @@ import {
   SetTaskTeamScopeDto,
   UpdateTaskDto,
 } from './dto/task.dto';
+import { roleLevel } from '../../core/security/role-permissions';
 
 const taskAssetInclude = {
   taskAssets: {
@@ -441,11 +442,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const person = await this.prisma.user.findFirst({
         where: { id: assigneeId, organizationId },
         select: {
-          role: { select: { name: true } },
+          role: { select: { name: true, level: true } },
           teamMembers: { select: { teamId: true } },
         },
       });
-      if (person?.role.name === 'TEAM_LEAD' && person.teamMembers.length) {
+      if (person && roleLevel(person.role) === 'TEAM_LEAD' && person.teamMembers.length) {
         for (const member of person.teamMembers) ids.add(member.teamId);
         clearAssignee = true;
       }
@@ -478,11 +479,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const lead = await this.prisma.user.findFirst({
       where: { id: actor.userId, organizationId, isActive: true },
       select: {
-        role: { select: { name: true } },
+        role: { select: { name: true, level: true } },
         teamMembers: { where: { teamId }, select: { teamId: true } },
       },
     });
-    if (lead?.role.name !== 'TEAM_LEAD' || !lead.teamMembers.length) {
+    if (!lead || roleLevel(lead.role) !== 'TEAM_LEAD' || !lead.teamMembers.length) {
       throw new ForbiddenException('Solo el jefe de ese equipo puede repartir la tarea');
     }
     const link = await this.prisma.taskTeam.findFirst({
@@ -502,7 +503,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: {
         teamId,
         userId: { in: dto.userIds ?? [] },
-        user: { isActive: true, role: { name: 'WORKER' } },
+        user: { isActive: true, role: { level: 'WORKER' } },
       },
       select: { userId: true },
     });
@@ -541,7 +542,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
                         firstName: true,
                         lastName: true,
                         isActive: true,
-                        role: { select: { name: true } },
+                        role: { select: { name: true, level: true } },
                       },
                     },
                   },
@@ -588,7 +589,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         members: link.members.map((member) => member.user),
         operators: link.team.members
           .map((member) => member.user)
-          .filter((user) => user.isActive && user.role.name === 'WORKER'),
+          .filter((user) => user.isActive && roleLevel(user.role) === 'WORKER'),
         canDistribute: leadTeamIds.has(link.teamId),
       })),
       subtasks,

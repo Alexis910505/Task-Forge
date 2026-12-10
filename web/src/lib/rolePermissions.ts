@@ -4,6 +4,7 @@ export const ALL_PERMISSIONS = [
   'users:write',
   'users:assign_roles',
   'users:manage_operators',
+  'roles:write',
   'roles:read_all',
   'departments:read',
   'departments:write',
@@ -52,6 +53,7 @@ export const ROLE_PERMISSIONS = {
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'roles:read_all',
     'departments:read',
     'departments:write',
@@ -66,6 +68,7 @@ export const ROLE_PERMISSIONS = {
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'users:manage_operators',
     'departments:read',
     'departments:write',
@@ -99,6 +102,7 @@ export const ROLE_PERMISSIONS = {
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'teams:read',
     'teams:read_department',
     'teams:write',
@@ -126,6 +130,7 @@ export const ROLE_PERMISSIONS = {
     'users:read',
     'users:write',
     'users:assign_roles',
+    'roles:write',
     'teams:read',
     'teams:write',
     'projects:read',
@@ -164,6 +169,16 @@ export const ROLE_PERMISSIONS = {
 } as const;
 
 export type RoleNameKey = keyof typeof ROLE_PERMISSIONS;
+
+type LeveledRole = { name?: string; level?: string | null } | null | undefined;
+
+/** Nivel en la cadena de mando: un rol propio cuenta como el de fábrica al que equivale. */
+export function roleLevel(role: LeveledRole): string | undefined {
+  return role?.level ?? role?.name;
+}
+
+/** Niveles que puede tener un rol creado por la empresa, de mayor a menor. */
+export const ROLE_LEVELS = ['DEPT_HEAD', 'SUPERVISOR', 'TEAM_LEAD', 'WORKER'] as const;
 
 /** Rank: menor número = más autoridad. Roles personalizados no tienen rank. */
 export const SYSTEM_ROLE_RANK: Record<RoleNameKey, number> = {
@@ -215,8 +230,8 @@ export function canManageOtherUserByHierarchy(
 
 /** Editar: propio usuario o rol estrictamente inferior. */
 export function canEditUserByHierarchy(
-  actor: { id?: string; role?: { name?: string } | null } | null | undefined,
-  target: { id: string; role?: { name?: string } | null },
+  actor: { id?: string; role?: LeveledRole } | null | undefined,
+  target: { id: string; role?: LeveledRole },
 ): boolean {
   if (!actor?.id || !actor.role?.name) {
     return false;
@@ -224,13 +239,13 @@ export function canEditUserByHierarchy(
   if (actor.id === target.id) {
     return true;
   }
-  return canManageOtherUserByHierarchy(actor.role.name, target.role?.name);
+  return canManageOtherUserByHierarchy(roleLevel(actor.role), roleLevel(target.role));
 }
 
 /** Eliminar: solo roles inferiores (nunca a sí mismo). */
 export function canDeleteUserByHierarchy(
-  actor: { id?: string; role?: { name?: string } | null } | null | undefined,
-  target: { id: string; role?: { name?: string } | null },
+  actor: { id?: string; role?: LeveledRole } | null | undefined,
+  target: { id: string; role?: LeveledRole },
 ): boolean {
   if (!actor?.id || !actor.role?.name) {
     return false;
@@ -238,13 +253,13 @@ export function canDeleteUserByHierarchy(
   if (actor.id === target.id) {
     return false;
   }
-  return canManageOtherUserByHierarchy(actor.role.name, target.role?.name);
+  return canManageOtherUserByHierarchy(roleLevel(actor.role), roleLevel(target.role));
 }
 
 /** Asignar rol: ADMIN cualquiera; resto solo roles de sistema inferiores. */
 export function canAssignRoleByHierarchy(
   actorRole: string | undefined,
-  newRoleName: string,
+  newRoleName: string | undefined,
 ): boolean {
   if (actorRole === 'ADMIN') {
     return true;

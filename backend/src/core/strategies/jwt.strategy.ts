@@ -6,6 +6,7 @@ import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { clientIp, ipAllowed, readSecuritySettings } from '../security/org-policy';
 import { effectivePermissions } from '../security/role-chain';
+import { roleLevel } from '../security/role-permissions';
 
 export type RequestUser = {
   userId: string;
@@ -67,12 +68,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     return {
       userId: user.id,
       email: user.email,
-      role: user.role.name,
+      role: roleLevel(user.role),
       // Cadena de mando: propios + heredados de los roles de debajo.
       permissions: await effectivePermissions(
         this.prisma,
         user.organizationId,
-        user.role.name,
+        roleLevel(user.role),
         user.role.permissions ?? [],
       ),
       organizationId: user.organizationId,
