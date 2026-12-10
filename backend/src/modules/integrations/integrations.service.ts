@@ -6,6 +6,7 @@ import { clientIp, ipAllowed, readSecuritySettings } from '../../core/security/o
 import { effectivePermissions } from '../../core/security/role-chain';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { sealSecret } from './secret-box';
+import { roleLevel } from '../../core/security/role-permissions';
 
 @Injectable()
 export class IntegrationsService {
@@ -116,11 +117,11 @@ export class IntegrationsService {
     return {
       userId: user.id,
       email: user.email,
-      role: user.role.name,
+      role: roleLevel(user.role),
       permissions: await effectivePermissions(
         this.prisma,
         user.organizationId,
-        user.role.name,
+        roleLevel(user.role),
         user.role.permissions ?? [],
       ),
       organizationId: user.organizationId,

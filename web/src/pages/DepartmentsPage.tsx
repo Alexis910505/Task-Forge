@@ -6,7 +6,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { apiFetch, apiJson } from '@/lib/api';
 import { departmentIcon } from '@/lib/departmentIcon';
-import { userHasPermission } from '@/lib/rolePermissions';
+import { roleLevel, userHasPermission } from '@/lib/rolePermissions';
 
 async function parseApiError(res: Response, fallback: string): Promise<string> {
   try {
@@ -46,7 +46,7 @@ type UserRow = {
   firstName: string;
   lastName: string;
   email: string;
-  role?: { name: string } | null;
+  role?: { name: string; level?: string | null } | null;
   department?: { id: string; name: string } | null;
 };
 
@@ -103,7 +103,7 @@ export function DepartmentsPage() {
 
   /** Solo jefes de departamento (DEPT_HEAD) se asignan directamente al departamento. */
   const managerUsers = useMemo(
-    () => orgUsers.filter((u) => u.role?.name === 'DEPT_HEAD'),
+    () => orgUsers.filter((u) => roleLevel(u.role) === 'DEPT_HEAD'),
     [orgUsers],
   );
 
@@ -147,7 +147,7 @@ export function DepartmentsPage() {
     setManagerIds(
       new Set(
         orgUsers
-          .filter((u) => u.role?.name === 'DEPT_HEAD' && u.department?.id === editing.id)
+          .filter((u) => roleLevel(u.role) === 'DEPT_HEAD' && u.department?.id === editing.id)
           .map((u) => u.id),
       ),
     );
@@ -186,7 +186,7 @@ export function DepartmentsPage() {
     setManagerIds(
       new Set(
         orgUsers
-          .filter((u) => u.role?.name === 'DEPT_HEAD' && u.department?.id === dept.id)
+          .filter((u) => roleLevel(u.role) === 'DEPT_HEAD' && u.department?.id === dept.id)
           .map((u) => u.id),
       ),
     );
@@ -321,7 +321,7 @@ export function DepartmentsPage() {
       if (canManageManagers) {
         const previous = new Set(
           orgUsers
-            .filter((u) => u.role?.name === 'DEPT_HEAD' && u.department?.id === editing.id)
+            .filter((u) => roleLevel(u.role) === 'DEPT_HEAD' && u.department?.id === editing.id)
             .map((u) => u.id),
         );
         await syncManagers(editing.id, previous);

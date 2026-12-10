@@ -8,6 +8,8 @@ import {
   canDeleteUserByHierarchy,
   canEditUserByHierarchy,
   isAccessManagerRole,
+  ROLE_LEVELS,
+  roleLevel,
   userHasPermission,
 } from '@/lib/rolePermissions';
 import { permissionGroups, permissionHint, permissionLabel } from '@/lib/permissionLabels';
@@ -22,7 +24,7 @@ type UserRow = {
   lastName: string;
   isActive: boolean;
   employmentType?: EmploymentType;
-  role: { id: string; name: string };
+  role: { id: string; name: string; level?: string | null };
   department?: { id: string; name: string } | null;
   invitationPending?: boolean;
   invitationExpired?: boolean;
@@ -34,6 +36,8 @@ type InvitationResult = { email: string; url: string; emailSent: boolean; mailCo
 type RoleRow = {
   id: string;
   name: string;
+  /** Nivel en la cadena de mando; null en roles propios antiguos. */
+  level?: string | null;
   permissions: string[];
   isSystem: boolean;
   _count?: { users: number };
@@ -56,11 +60,16 @@ function defaultRoleId(roles: RoleRow[]): string {
   return (roles.find((r) => r.name === 'WORKER') ?? roles[roles.length - 1])?.id ?? '';
 }
 
-/** Orden de la cadena de mando (los personalizados al final, por nombre). */
+/** Orden de la cadena de mando: cada rol propio va junto al de fábrica de su nivel. */
 const ROLE_ORDER = ['ADMIN', 'IT', 'DEPT_HEAD', 'SUPERVISOR', 'TEAM_LEAD', 'WORKER'];
-function sortRolesByChain<T extends { name: string }>(list: T[]): T[] {
-  const rank = (n: string) => (ROLE_ORDER.indexOf(n) < 0 ? ROLE_ORDER.length : ROLE_ORDER.indexOf(n));
-  return [...list].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+function sortRolesByChain<T extends { name: string; level?: string | null; isSystem: boolean }>(list: T[]): T[] {
+  const rank = (r: T) => {
+    const i = ROLE_ORDER.indexOf(roleLevel(r) ?? '');
+    return i < 0 ? ROLE_ORDER.length : i;
+  };
+  return [...list].sort(
+    (a, b) => rank(a) - rank(b) || Number(b.isSystem) - Number(a.isSystem) || a.name.localeCompare(b.name),
+  );
 }
 
 function userInitials(u: UserRow): string {
@@ -89,11 +98,17 @@ function roleBadgeClass(roleName: string): string {
   }
 }
 
+/** El servidor se lo pone siempre a todos los roles (ver inventario). */
+const ALWAYS_GRANTED = 'assets:read';
+
 export function UsersRolesPage() {
   const { t } = useTranslation();
   const { user: currentUser, refreshProfile } = useAuth();
-  const managesAccess = isAccessManagerRole(currentUser?.role?.name);
-  const canWriteRoles = managesAccess && userHasPermission(currentUser, 'users:write');
+  const myLevel = roleLevel(currentUser?.role);
+  const managesAccess = isAccessManagerRole(myLevel);
+  /** «Gestionar roles menores»: crear, editar y borrar roles por debajo del suyo. */
+  const canWriteRoles = userHasPermission(currentUser, 'roles:write');
+  const creatableLevels = ROLE_LEVELS.filter((level) => canAssignRoleByHierarchy(myLevel, level));
   const operatorOnly =
     userHasPermission(currentUser, 'users:manage_operators') &&
     !userHasPermission(currentUser, 'users:assign_roles') &&
@@ -106,16 +121,20 @@ export function UsersRolesPage() {
   // Super Admin o IT pueden cambiar correo y contraseña de otros usuarios.
   const canEditCredentials = managesAccess;
   const seeAllRoles = userHasPermission(currentUser, 'roles:read_all');
-  const canEditRole = (r: { name: string; isSystem: boolean }) => {
-    const actorName = currentUser?.role?.name;
-    if (!actorName || r.name === actorName) return false;
-    if (actorName === 'ADMIN') return true;
-    if (!canAssignRoleByHierarchy(actorName, r.name)) return false;
-    return true;
-  };
+  const canEditRole = (r: RoleRow) =>
+    canWriteRoles && roleLevel(r) !== myLevel && canAssignRoleByHierarchy(myLevel, roleLevel(r));
+  /** Los de fábrica solo los borra informática; los demás, cualquiera que los gestione. */
+  const canDeleteRole = (r: RoleRow) => canEditRole(r) && (!r.isSystem || managesAccess);
+  /** Nadie marca un permiso que él no tiene. Informática configura todos. */
+  const canTogglePermission = (perm: string) =>
+    perm !== ALWAYS_GRANTED && (managesAccess || userHasPermission(currentUser, perm));
+  const lockedPermissionReason = (perm: string) =>
+    perm === ALWAYS_GRANTED ? t('users.permissionAlways') : t('users.permissionNotYours');
+  /** Sin permiso para ver departamentos no se piden: el 403 reiniciaba la página entera. */
+  const canReadDepartments = userHasPermission(currentUser, 'departments:read');
   const canManageUsers = userHasPermission(currentUser, 'users:write');
   const canChooseDepartment = userHasPermission(currentUser, 'departments:write_all');
-  const isAdmin = currentUser?.role?.name === 'ADMIN';
+  const isAdmin = myLevel === 'ADMIN';
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const [departments, setDepartments] = useState<DeptRow[]>([]);
@@ -148,6 +167,7 @@ export function UsersRolesPage() {
   const [roleModal, setRoleModal] = useState<RoleModalMode>(null);
   const [editingRole, setEditingRole] = useState<RoleRow | null>(null);
   const [roleName, setRoleName] = useState('');
+  const [roleLevelValue, setRoleLevelValue] = useState('');
   const [rolePerms, setRolePerms] = useState<Set<string>>(new Set());
   const [roleFormError, setRoleFormError] = useState<string | null>(null);
   const [permSavingId, setPermSavingId] = useState<string | null>(null);
@@ -156,7 +176,7 @@ export function UsersRolesPage() {
     modalMode === 'edit' && editingUserId != null && editingUserId === currentUser?.id;
   const editingUser = users.find((u) => u.id === editingUserId) ?? null;
   const operatorRoleLocked =
-    operatorOnly && modalMode === 'edit' && editingUser != null && editingUser.role.name !== 'WORKER';
+    operatorOnly && modalMode === 'edit' && editingUser != null && roleLevel(editingUser.role) !== 'WORKER';
   const canChangeRoleInForm = Boolean(
     !operatorRoleLocked &&
       (isAdmin || (modalMode === 'edit' && !editingSelf) || modalMode === 'create'),
@@ -170,7 +190,7 @@ export function UsersRolesPage() {
     const [uRes, rRes, dRes] = await Promise.all([
       apiJson<UserRow[]>('/users'),
       apiJson<RoleRow[]>('/roles'),
-      apiJson<DeptRow[]>('/departments'),
+      canReadDepartments ? apiJson<DeptRow[]>('/departments') : null,
     ]);
     setLoading(false);
     if (!uRes.ok) {
@@ -183,10 +203,10 @@ export function UsersRolesPage() {
     if (rRes.ok && rRes.data) {
       setRoles(sortRolesByChain(rRes.data));
     }
-    if (dRes.ok && dRes.data) {
+    if (dRes?.ok && dRes.data) {
       setDepartments(dRes.data);
     }
-  }, [t]);
+  }, [t, canReadDepartments]);
 
   useEffect(() => {
     void load();
@@ -196,15 +216,15 @@ export function UsersRolesPage() {
     () =>
       seeAllRoles
         ? roles
-        : roles.filter((r) => canAssignRoleByHierarchy(currentUser?.role?.name, r.name)),
-    [seeAllRoles, roles, currentUser?.role?.name],
+        : roles.filter((r) => canAssignRoleByHierarchy(myLevel, roleLevel(r))),
+    [seeAllRoles, roles, myLevel],
   );
   const visibleUsers = useMemo(
     () =>
       seeAllRoles
         ? users
-        : users.filter((u) => canAssignRoleByHierarchy(currentUser?.role?.name, u.role.name)),
-    [seeAllRoles, users, currentUser?.role?.name],
+        : users.filter((u) => canAssignRoleByHierarchy(myLevel, roleLevel(u.role))),
+    [seeAllRoles, users, myLevel],
   );
 
   const filteredUsers = useMemo(() => {
@@ -223,11 +243,10 @@ export function UsersRolesPage() {
       }
       return roles.filter((r) => r.name === 'WORKER' || (editingSelf && r.id === roleId));
     }
-    const actorRole = currentUser?.role?.name;
-    if (!actorRole || isAdmin) return roles;
+    if (!myLevel || isAdmin) return roles;
     return roles.filter(
       (r) =>
-        canAssignRoleByHierarchy(actorRole, r.name) ||
+        canAssignRoleByHierarchy(myLevel, roleLevel(r)) ||
         (editingSelf && r.id === roleId),
     );
   }, [
@@ -235,16 +254,16 @@ export function UsersRolesPage() {
     operatorRoleLocked,
     editingUser,
     roles,
-    currentUser?.role?.name,
+    myLevel,
     isAdmin,
     editingSelf,
     roleId,
   ]);
 
-  const canOperateUser = (u: { id: string; role?: { name?: string } | null }) =>
+  const canOperateUser = (u: { id: string; role?: { name?: string; level?: string | null } | null }) =>
     canManageUsers &&
     canEditUserByHierarchy(currentUser, u) &&
-    (!operatorOnly || u.role?.name === 'WORKER');
+    (!operatorOnly || roleLevel(u.role) === 'WORKER');
 
   const selectableForBulk = useMemo(
     () => filteredUsers.filter((u) => canOperateUser(u) && u.id !== currentUser?.id),
@@ -531,6 +550,7 @@ export function UsersRolesPage() {
     setRoleFormError(null);
     setEditingRole(null);
     setRoleName('');
+    setRoleLevelValue(creatableLevels[creatableLevels.length - 1] ?? '');
     setRolePerms(new Set());
     setRoleModal('create');
   }
@@ -539,6 +559,7 @@ export function UsersRolesPage() {
     setRoleFormError(null);
     setEditingRole(role);
     setRoleName(role.name);
+    setRoleLevelValue(role.level ?? '');
     setRolePerms(new Set(role.permissions ?? []));
     setRoleModal('edit');
   }
@@ -569,6 +590,7 @@ export function UsersRolesPage() {
     setRoleFormError(null);
     const body = {
       name,
+      ...(roleLevelValue ? { level: roleLevelValue } : {}),
       permissions: [...rolePerms],
     };
     const res =
@@ -615,7 +637,7 @@ export function UsersRolesPage() {
   }
 
   async function togglePermissionInMatrix(role: RoleRow, perm: string) {
-    if (!canEditRole(role)) return;
+    if (!canEditRole(role) || !canTogglePermission(perm)) return;
     const next = new Set(role.permissions ?? []);
     if (next.has(perm)) next.delete(perm);
     else next.add(perm);
@@ -630,9 +652,9 @@ export function UsersRolesPage() {
       setError(await parseApiError(res, t('users.roleUpdateFailed')));
       return;
     }
-    setRoles((prev) =>
-      prev.map((r) => (r.id === role.id ? { ...r, permissions: [...next] } : r)),
-    );
+    // Los roles de encima lo heredan: se releen todos, no solo el que cambió.
+    const fresh = await apiJson<RoleRow[]>('/roles');
+    if (fresh.ok && fresh.data) setRoles(sortRolesByChain(fresh.data));
     if (currentUser?.role?.id === role.id) {
       await refreshProfile();
     }
@@ -858,7 +880,7 @@ export function UsersRolesPage() {
                       </td>
                       <td className="px-6 py-4 text-end">
                         {canOperateUser(u) ? (
-                          <div className="flex items-center justify-end gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                          <div className="flex items-center justify-end gap-1">
                             {u.isActive ? (
                               <button
                                 type="button"
@@ -876,6 +898,7 @@ export function UsersRolesPage() {
                               onClick={() => openEdit(u)}
                               className="rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-primary/10 hover:text-primary"
                               title={t('users.edit')}
+                              aria-label={t('users.edit')}
                             >
                               <span className="material-symbols-outlined text-xl">edit</span>
                             </button>
@@ -972,11 +995,13 @@ export function UsersRolesPage() {
                   >
                     {roleLabel(r, t)}
                   </span>
-                  {r.isSystem ? (
-                    <span className="rounded-full bg-surface-container px-2 py-0.5 text-[10px] font-bold uppercase text-on-surface-variant">
-                      {t('users.systemRole')}
-                    </span>
-                  ) : null}
+                  <span className="rounded-full bg-surface-container px-2 py-0.5 text-[10px] font-bold uppercase text-on-surface-variant">
+                    {r.isSystem
+                      ? t('users.systemRole')
+                      : r.level
+                        ? t('users.roleLevelBadge', { level: roleLabel(r.level, t) })
+                        : t('users.roleCustom')}
+                  </span>
                 </div>
                 <p className="text-3xl font-bold text-primary">
                   {r._count?.users ?? roleCounts[r.name] ?? 0}
@@ -984,7 +1009,7 @@ export function UsersRolesPage() {
                 <p className="text-sm text-on-surface-variant">{t('users.roleMembers')}</p>
                 <p className="text-xs text-on-surface-variant">
                   {t('users.rolePermCount', {
-                    count: (r.permissions?.length ?? 0) + Object.keys(r.inheritedPermissions ?? {}).length,
+                    count: new Set([...(r.permissions ?? []), ...Object.keys(r.inheritedPermissions ?? {})]).size,
                   })}
                 </p>
                 {canEditRole(r) ? (
@@ -996,7 +1021,7 @@ export function UsersRolesPage() {
                     >
                       {t('users.editRole')}
                     </button>
-                    {canWriteRoles && r.name !== 'ADMIN' ? (
+                    {canDeleteRole(r) ? (
                       <button
                         type="button"
                         onClick={() => void deleteRole(r)}
@@ -1016,7 +1041,7 @@ export function UsersRolesPage() {
       {tab === 'permissions' ? (
         <div>
           <p className="mb-4 text-sm text-on-surface-variant">
-            {canWriteRoles || operatorOnly ? t('users.permissionEditHint') : t('users.permissionColHint')}
+            {canWriteRoles ? t('users.permissionEditHint') : t('users.permissionColHint')}
             {' '}
             {t('users.permissionChainHint')}
           </p>
@@ -1072,9 +1097,13 @@ export function UsersRolesPage() {
                           </td>
                         );
                       }
-                      if (!canEditRole(role)) {
+                      if (!canEditRole(role) || !canTogglePermission(perm)) {
                         return (
-                          <td key={role.id} className="px-3 py-2 text-center">
+                          <td
+                            key={role.id}
+                            className="px-3 py-2 text-center"
+                            title={canEditRole(role) ? lockedPermissionReason(perm) : undefined}
+                          >
                             {has ? (
                               <span className="material-symbols-outlined text-lg text-tertiary">check_circle</span>
                             ) : (
@@ -1384,7 +1413,7 @@ export function UsersRolesPage() {
                 </span>
                 <input
                   type="text"
-                  value={roleName}
+                  value={editingRole?.isSystem ? roleLabel(editingRole, t) : roleName}
                   onChange={(e) => setRoleName(e.target.value)}
                   disabled={editingRole?.isSystem}
                   required
@@ -1394,9 +1423,31 @@ export function UsersRolesPage() {
                   className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none ring-primary focus:ring-2 disabled:opacity-60"
                 />
               </label>
+              {!editingRole?.isSystem ? (
+                <label className="block">
+                  <span className="text-xs font-bold uppercase text-on-surface-variant">
+                    {t('users.roleLevelLabel')}
+                  </span>
+                  <select
+                    value={roleLevelValue}
+                    onChange={(e) => setRoleLevelValue(e.target.value)}
+                    required={roleModal === 'create'}
+                    className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2.5 text-sm outline-none ring-primary focus:ring-2"
+                  >
+                    {editingRole && !editingRole.level ? <option value="">—</option> : null}
+                    {creatableLevels.map((level) => (
+                      <option key={level} value={level}>
+                        {roleLabel(level, t)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-xs text-on-surface-variant">{t('users.roleLevelHint')}</span>
+                </label>
+              ) : null}
               <div>
                 <span className="text-xs font-bold uppercase text-on-surface-variant">
-                  {t('users.rolePermissionsLabel')} ({rolePerms.size})
+                  {t('users.rolePermissionsLabel')} (
+                  {new Set([...rolePerms, ...Object.keys(editingRole?.inheritedPermissions ?? {})]).size})
                 </span>
                 <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-outline-variant p-2">
                   {permissionGroups().map((group) => (
@@ -1404,14 +1455,22 @@ export function UsersRolesPage() {
                       <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">
                         {t(group.labelKey)}
                       </p>
-                      {group.permissions.map((perm) => (
+                      {group.permissions.map((perm) => {
+                        const inheritedFrom = editingRole?.inheritedPermissions?.[perm];
+                        const lockedWhy = inheritedFrom
+                          ? t('users.inheritedFrom', { role: roleLabel(inheritedFrom, t) })
+                          : canTogglePermission(perm)
+                            ? null
+                            : lockedPermissionReason(perm);
+                        return (
                     <label
                       key={perm}
-                      className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-container-low"
+                      className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-sm ${!lockedWhy ? 'cursor-pointer hover:bg-surface-container-low' : 'cursor-not-allowed opacity-60'}`}
                     >
                       <input
                         type="checkbox"
-                        checked={rolePerms.has(perm)}
+                        checked={rolePerms.has(perm) || Boolean(inheritedFrom) || perm === ALWAYS_GRANTED}
+                        disabled={Boolean(lockedWhy)}
                         onChange={() => toggleRolePerm(perm)}
                         className="mt-0.5 h-4 w-4 accent-primary"
                       />
@@ -1422,9 +1481,13 @@ export function UsersRolesPage() {
                             {permissionHint(perm, t)}
                           </span>
                         ) : null}
+                        {lockedWhy ? (
+                          <span className="block text-xs font-medium text-on-surface-variant">{lockedWhy}</span>
+                        ) : null}
                       </span>
                     </label>
-                      ))}
+                        );
+                      })}
                     </div>
                   ))}
                 </div>

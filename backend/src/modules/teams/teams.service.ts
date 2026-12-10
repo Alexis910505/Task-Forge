@@ -10,6 +10,7 @@ import { userCan } from '../../core/security/role-permissions';
 import type { RequestUser } from '../../core/strategies/jwt.strategy';
 import { WorkspaceAlertsService } from '../workspace/workspace-alerts.service';
 import { CreateTeamDto } from './dto/create-team.dto';
+import { roleLevel } from '../../core/security/role-permissions';
 
 @Injectable()
 export class TeamsService {
@@ -67,7 +68,7 @@ export class TeamsService {
                 email: true,
                 firstName: true,
                 lastName: true,
-                role: { select: { name: true } },
+                role: { select: { name: true, level: true } },
               },
             },
           },
@@ -94,9 +95,9 @@ export class TeamsService {
             ? team.members
             : team.members.filter((m) => m.user.role.name !== 'ADMIN');
         const leadUser =
-          visibleMembers.find((m) => m.user.role.name === 'TEAM_LEAD')?.user ??
-          visibleMembers.find((m) => m.user.role.name === 'SUPERVISOR')?.user ??
-          visibleMembers.find((m) => m.user.role.name === 'DEPT_HEAD')?.user ??
+          visibleMembers.find((m) => roleLevel(m.user.role) === 'TEAM_LEAD')?.user ??
+          visibleMembers.find((m) => roleLevel(m.user.role) === 'SUPERVISOR')?.user ??
+          visibleMembers.find((m) => roleLevel(m.user.role) === 'DEPT_HEAD')?.user ??
           (user.role === 'ADMIN'
             ? team.members.find((m) => m.user.role.name === 'ADMIN')?.user
             : undefined) ??
@@ -226,7 +227,7 @@ export class TeamsService {
               email: true,
               firstName: true,
               lastName: true,
-              role: { select: { name: true } },
+              role: { select: { name: true, level: true } },
             },
           },
         },

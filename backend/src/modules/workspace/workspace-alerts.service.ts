@@ -4,7 +4,7 @@ import { MailService } from '../../core/mail/mail.service';
 import { renderMailTemplate, storedMailLanguage } from '../../core/mail/mail-templates';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { asRecord, readEmailPreferences, readTimezone, zonedParts } from '../../core/security/org-policy';
-import { userCan, type PermissionKey } from '../../core/security/role-permissions';
+import { roleLevel, userCan, type PermissionKey } from '../../core/security/role-permissions';
 import { effectivePermissions } from '../../core/security/role-chain';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WebhookDispatchService } from '../integrations/webhook-dispatch.service';
@@ -157,7 +157,7 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
                         firstName: true,
                         lastName: true,
                         isActive: true,
-                        role: { select: { name: true } },
+                        role: { select: { name: true, level: true } },
                       },
                     },
                   },
@@ -206,7 +206,7 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
     teams: {
       scope: 'ALL' | 'PICKED';
       members: { user: AlertPerson }[];
-      team: { members: { user: AlertPerson & { role: { name: string } } }[] };
+      team: { members: { user: AlertPerson & { role: { name: string; level: string | null } } }[] };
     }[];
   }): AlertPerson[] {
     const people = new Map<string, AlertPerson>();
@@ -223,7 +223,7 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const members = link.team.members.map((member) => member.user);
-      const leads = members.filter((member) => member.role.name === 'TEAM_LEAD');
+      const leads = members.filter((member) => roleLevel(member.role) === 'TEAM_LEAD');
       for (const member of leads.length ? leads : members) add(member);
     }
     if (people.size === 0) add(task.createdBy);
@@ -269,7 +269,7 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
         email: true,
         firstName: true,
         lastName: true,
-        role: { select: { name: true, permissions: true } },
+        role: { select: { name: true, level: true, permissions: true } },
       },
     });
     const cache = new Map<string, string[]>();
@@ -280,12 +280,12 @@ export class WorkspaceAlertsService implements OnModuleInit, OnModuleDestroy {
         permissions = await effectivePermissions(
           this.prisma,
           organizationId,
-          user.role.name,
+          roleLevel(user.role),
           user.role.permissions ?? [],
         );
         cache.set(user.role.name, permissions);
       }
-      if (userCan({ role: user.role.name, permissions }, permission)) kept.push(user);
+      if (userCan({ role: roleLevel(user.role), permissions }, permission)) kept.push(user);
     }
     return kept;
   }

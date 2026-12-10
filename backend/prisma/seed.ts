@@ -36,12 +36,14 @@ async function main() {
       },
       update: {
         isSystem: true,
+        level: name,
         permissions: [...SYSTEM_ROLE_PERMISSIONS[name]],
       },
       create: {
         organizationId: org.id,
         name,
         isSystem: true,
+        level: name,
         permissions: [...SYSTEM_ROLE_PERMISSIONS[name]],
       },
     });

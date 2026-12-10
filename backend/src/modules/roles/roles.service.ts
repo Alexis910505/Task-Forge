@@ -10,14 +10,19 @@ import {
   ALL_PERMISSIONS,
   canAssignRole,
   canSeeRole,
+  isAccessManagerRole,
+  roleLevel,
   sanitizePermissions,
   SYSTEM_ROLE_NAMES,
   SYSTEM_ROLE_PERMISSIONS,
+  userCan,
   type PermissionKey,
 } from '../../core/security/role-permissions';
-import { rolesBelow } from '../../core/security/role-chain';
+import { isDepartmentBoundRole, rolesBelow } from '../../core/security/role-chain';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+
+type RoleActor = { role: string; permissions?: readonly string[] };
 
 /** Inventario: todos los roles pueden ver activos (editarlos depende del rol). */
 const INVENTORY_PERMISSIONS: PermissionKey[] = ['assets:read'];
@@ -45,6 +50,7 @@ export class RolesService {
       select: {
         id: true,
         name: true,
+        level: true,
         permissions: true,
         isSystem: true,
         createdAt: true,
@@ -56,20 +62,19 @@ export class RolesService {
     const byName = new Map(roles.filter((r) => r.isSystem).map((r) => [r.name, r.permissions]));
     const mapped = roles.map((r) => {
       const inherited: Record<string, string> = {};
-      if (r.isSystem) {
-        for (const below of rolesBelow(r.name)) {
-          for (const p of byName.get(below) ?? []) {
-            if (!r.permissions.includes(p) && !(p in inherited)) inherited[p] = below;
-          }
+      for (const below of rolesBelow(roleLevel(r))) {
+        for (const p of byName.get(below) ?? []) {
+          // También si el rol lo tiene marcado: quitárselo solo a él no tendría efecto.
+          if (!(p in inherited)) inherited[p] = below;
         }
       }
       return { ...r, inheritedPermissions: inherited };
     });
     if (!actor) return mapped;
-    return mapped.filter((r) => canSeeRole(actor, r.name));
+    return mapped.filter((r) => canSeeRole(actor, roleLevel(r)));
   }
 
-  async create(organizationId: string, dto: CreateRoleDto, actorRole?: string) {
+  async create(organizationId: string, dto: CreateRoleDto, actor: RoleActor) {
     const name = dto.name.trim();
     if (name.length < 2) {
       throw new BadRequestException('El nombre debe tener al menos 2 caracteres');
@@ -78,21 +83,25 @@ export class RolesService {
     if (reserved && name.toUpperCase() === name) {
       throw new ConflictException('Ese nombre está reservado para un rol de sistema');
     }
+    const level = this.allowedLevel(dto.level ?? 'WORKER', actor);
     const permissions = this.limitForActor(
       withInventoryPermissions(sanitizePermissions(dto.permissions)),
-      actorRole,
+      [],
+      actor,
     );
     try {
       return await this.prisma.role.create({
         data: {
           organizationId,
           name,
+          level,
           permissions,
           isSystem: false,
         },
         select: {
           id: true,
           name: true,
+          level: true,
           permissions: true,
           isSystem: true,
           createdAt: true,
@@ -109,11 +118,11 @@ export class RolesService {
     organizationId: string,
     id: string,
     dto: UpdateRoleDto,
-    actor?: { role: string; permissions?: readonly string[] },
+    actor: RoleActor,
   ) {
     const role = await this.ensure(organizationId, id);
     this.assertActorCanEdit(role, actor);
-    const data: { name?: string; permissions?: string[] } = {};
+    const data: { name?: string; level?: string; permissions?: string[] } = {};
 
     if (dto.name !== undefined) {
       const name = dto.name.trim();
@@ -129,8 +138,16 @@ export class RolesService {
     if (dto.permissions !== undefined) {
       data.permissions = this.limitForActor(
         withInventoryPermissions(sanitizePermissions(dto.permissions)),
-        actor?.role,
+        role.permissions,
+        actor,
       );
+    }
+
+    if (dto.level !== undefined && dto.level !== role.level) {
+      if (role.isSystem) {
+        throw new BadRequestException('El nivel de un rol de fábrica no se cambia');
+      }
+      data.level = this.allowedLevel(dto.level, actor);
     }
 
     try {
@@ -140,6 +157,7 @@ export class RolesService {
         select: {
           id: true,
           name: true,
+          level: true,
           permissions: true,
           isSystem: true,
           createdAt: true,
@@ -152,9 +170,12 @@ export class RolesService {
     }
   }
 
-  async remove(organizationId: string, id: string, actorRole?: string) {
+  async remove(organizationId: string, id: string, actor: RoleActor) {
     const role = await this.ensure(organizationId, id);
-    this.assertActorCanEdit(role, { role: actorRole ?? '' });
+    this.assertActorCanEdit(role, actor);
+    if (role.isSystem && !isAccessManagerRole(actor.role)) {
+      throw new ForbiddenException('Los roles de fábrica no se borran. Solo los que creó la empresa');
+    }
     if (role.name === 'ADMIN') {
       throw new BadRequestException(
         'El rol de administrador no se puede eliminar: la organización quedaría sin administración',
@@ -173,32 +194,49 @@ export class RolesService {
     return SYSTEM_ROLE_NAMES.map((name) => ({
       organizationId,
       name,
+      level: name,
       isSystem: true,
       permissions: [...SYSTEM_ROLE_PERMISSIONS[name]],
     }));
   }
 
-  /** Nadie edita su propio rol ni uno por encima. Ver todos los roles no cambia eso. */
-  private assertActorCanEdit(
-    role: { name: string; isSystem: boolean },
-    actor?: { role: string; permissions?: readonly string[] },
-  ) {
-    if (!actor) {
-      throw new ForbiddenException('No puedes modificar este rol');
+  /** Nadie edita un rol de su mismo nivel ni uno por encima. Ver todos los roles no cambia eso. */
+  private assertActorCanEdit(role: { name: string; level: string | null }, actor: RoleActor) {
+    const level = roleLevel(role);
+    if (level === actor.role) {
+      throw new ForbiddenException('No puedes modificar un rol de tu mismo nivel');
     }
-    if (role.name === actor.role) {
-      throw new ForbiddenException('No puedes modificar tu propio rol');
-    }
-    if (!canAssignRole(actor.role, role.name)) {
+    if (!canAssignRole(actor.role, level)) {
       throw new ForbiddenException('Solo puedes modificar los roles que están por debajo del tuyo');
     }
   }
 
-  /** IT no puede dar a un rol personalizado permisos que él mismo no tiene (evita escalar). */
-  private limitForActor(permissions: PermissionKey[], actorRole?: string): PermissionKey[] {
-    if (actorRole !== 'IT') return permissions;
-    const allowed = new Set<string>(SYSTEM_ROLE_PERMISSIONS.IT);
-    return permissions.filter((p) => allowed.has(p) || p === 'assets:read' || p === 'assets:write');
+  /** El nivel de un rol nuevo: uno de la cadena de mando, por debajo de quien lo crea. */
+  private allowedLevel(level: string, actor: RoleActor): string {
+    if (!isDepartmentBoundRole(level) || level === actor.role || !canAssignRole(actor.role, level)) {
+      throw new ForbiddenException('El nivel del rol tiene que estar por debajo del tuyo');
+    }
+    return level;
+  }
+
+  /**
+   * Nadie marca ni desmarca un permiso que él no tiene: los permisos suben por la cadena y
+   * darlo a un rol de debajo sería dárselo a uno mismo. Lo que el rol ya tenía se conserva.
+   * Informática está fuera de la cadena y configura todos, menos los de la plataforma.
+   */
+  private limitForActor(
+    requested: PermissionKey[],
+    current: readonly string[],
+    actor: RoleActor,
+  ): PermissionKey[] {
+    const wanted = new Set<string>(requested);
+    const had = new Set(current);
+    const canToggle = (p: PermissionKey) =>
+      actor.role === 'ADMIN' ||
+      (!p.startsWith('platform:') && (actor.role === 'IT' || userCan(actor, p)));
+    return ALL_PERMISSIONS.filter((p) =>
+      canToggle(p) || INVENTORY_PERMISSIONS.includes(p) ? wanted.has(p) : had.has(p),
+    );
   }
 
   private async ensure(organizationId: string, id: string) {

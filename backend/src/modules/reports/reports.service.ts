@@ -72,7 +72,7 @@ export class ReportsService {
   private belowRoleFilter(belowRoles: string[] | null): Prisma.TaskWhereInput | null {
     if (!belowRoles) return null;
     if (!belowRoles.length) return { id: '__none__' };
-    return { assignee: { role: { name: { in: belowRoles } } } };
+    return { assignee: { role: { level: { in: belowRoles } } } };
   }
 
   /** null = toda la empresa. Una lista = solo las tareas de esos equipos. */

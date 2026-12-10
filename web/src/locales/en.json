@@ -651,7 +651,7 @@
     "statActive": "Active users",
     "statRoles": "Active roles",
     "roleMembers": "users with this role",
-    "rolesHint": "Create custom roles or edit permissions on existing ones.",
+    "rolesHint": "Create custom roles or edit the permissions of the roles below yours.",
     "createRole": "Create role",
     "createRoleTitle": "New role",
     "createRoleHint": "Set a name and choose which permissions it gets.",
@@ -834,6 +834,10 @@
       "activity_read_all": {
         "label": "Organization-wide activity",
         "hint": "Without it they only see activity on their own tasks"
+      },
+      "roles_write": {
+        "label": "Manage lower roles",
+        "hint": "Create, edit and delete roles below their own, and change their permissions. Only with permissions they have themselves"
       }
     },
     "expansionTitle": "Growing the team?",
@@ -865,7 +869,13 @@
       "microsoftBadge": "Microsoft"
     },
     "inheritedFrom": "Inherited from {{role}} (chain of command). Remove it from that role to remove it here.",
-    "permissionChainHint": "Chain of command: each role has its own permissions plus those of the roles below it (Worker → Team lead → Supervisor → Department head). Inherited ones show a lock."
+    "permissionChainHint": "Chain of command: each role has its own permissions plus those of the roles below it (Worker → Team lead → Supervisor → Department head). Inherited ones show a lock.",
+    "roleLevelLabel": "Level",
+    "roleLevelBadge": "Level: {{level}}",
+    "roleCustom": "Custom",
+    "roleLevelHint": "Who manages it and what it sees: same as the role at that level, in its department.",
+    "permissionNotYours": "You can’t change a permission you don’t have.",
+    "permissionAlways": "Every role always has it."
   },
   "reports": {
     "title": "Reports",

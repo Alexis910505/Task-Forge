@@ -261,11 +261,11 @@ function belowTasksWhere(scope: AccessScope): Prisma.TaskWhereInput {
   return {
     OR: [
       own,
-      { assignee: { role: { name: { in: below } } } },
+      { assignee: { role: { level: { in: below } } } },
       {
         teams: {
           some: {
-            team: { members: { some: { user: { role: { name: { in: below } } } } } },
+            team: { members: { some: { user: { role: { level: { in: below } } } } } },
           },
         },
       },
@@ -303,7 +303,7 @@ function taskScopeWhereUncapped(scope: AccessScope): Prisma.TaskWhereInput | und
                 {
                   team: {
                     members: {
-                      some: { userId: scope.userId, user: { role: { name: 'TEAM_LEAD' } } },
+                      some: { userId: scope.userId, user: { role: { level: 'TEAM_LEAD' } } },
                     },
                   },
                 },

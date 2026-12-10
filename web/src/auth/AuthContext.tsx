@@ -20,6 +20,8 @@ export type AuthUser = {
   role: {
     id: string;
     name: string;
+    /** Nivel en la cadena de mando (roles creados por la empresa). */
+    level?: string | null;
     organizationId: string;
     permissions?: string[];
     isSystem?: boolean;

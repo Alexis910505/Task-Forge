@@ -91,6 +91,9 @@ model Role {
   permissions    String[]     @default([])
   /// Roles sembrados al crear la org; no se pueden eliminar.
   isSystem       Boolean      @default(false)
+  /// Nivel en la cadena de mando: nombre del rol de fábrica al que equivale (WORKER, TEAM_LEAD…).
+  /// Decide quién lo gestiona y qué alcance tiene. null: rol propio antiguo, solo lo gestiona informática.
+  level          String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   users          User[]

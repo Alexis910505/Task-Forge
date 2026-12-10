@@ -651,7 +651,7 @@
     "statActive": "Usuarios activos",
     "statRoles": "Roles activos",
     "roleMembers": "usuarios con este rol",
-    "rolesHint": "Crea roles a medida o edita los permisos de los roles existentes.",
+    "rolesHint": "Crea roles a medida o edita los permisos de los roles por debajo del tuyo.",
     "createRole": "Crear rol",
     "createRoleTitle": "Nuevo rol",
     "createRoleHint": "Define un nombre y marca los permisos que tendrá.",
@@ -834,6 +834,10 @@
       "activity_read_all": {
         "label": "Actividad de toda la organización",
         "hint": "Sin esto solo ve la actividad de sus tareas"
+      },
+      "roles_write": {
+        "label": "Gestionar roles menores",
+        "hint": "Crear, editar y borrar roles por debajo del suyo, y cambiar sus permisos. Solo con permisos que él mismo tiene"
       }
     },
     "expansionTitle": "¿Más equipo?",
@@ -865,7 +869,13 @@
       "microsoftBadge": "Microsoft"
     },
     "inheritedFrom": "Heredado de {{role}} (cadena de mando). Para quitarlo, quítaselo a ese rol.",
-    "permissionChainHint": "Cadena de mando: cada rol tiene sus permisos y los de los roles que están por debajo (Operario → Jefe de equipo → Supervisor → Jefe de departamento). Los heredados se ven con candado."
+    "permissionChainHint": "Cadena de mando: cada rol tiene sus permisos y los de los roles que están por debajo (Operario → Jefe de equipo → Supervisor → Jefe de departamento). Los heredados se ven con candado.",
+    "roleLevelLabel": "Nivel",
+    "roleLevelBadge": "Nivel: {{level}}",
+    "roleCustom": "Propio",
+    "roleLevelHint": "Quién lo gestiona y qué ve: igual que el rol de ese nivel, en su departamento.",
+    "permissionNotYours": "No puedes cambiar un permiso que tú no tienes.",
+    "permissionAlways": "Todos los roles lo tienen siempre."
   },
   "reports": {
     "title": "Reportes",

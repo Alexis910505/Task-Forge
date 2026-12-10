@@ -7,6 +7,7 @@ import { logConfig } from '../../core/security/config-log';
 import { effectivePermissions, isDepartmentBoundRole } from '../../core/security/role-chain';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
+  roleLevel,
   isAccessManagerRole,
   canAssignRole,
   canSeeRole,
@@ -64,7 +65,7 @@ export class UsersService {
       },
     });
     return users
-      .filter((u) => !actor || canSeeRole(actor, u.role.name))
+      .filter((u) => !actor || canSeeRole(actor, roleLevel(u.role)))
       .map(({ inviteExpiresAt, microsoftOid, ...u }) => ({
         ...u,
         invitationPending: inviteExpiresAt != null,
@@ -82,10 +83,10 @@ export class UsersService {
   async invite(organizationId: string, id: string, actor: ActorRef & { name?: string }, lang: 'es' | 'en' = 'es') {
     const target = await this.prisma.user.findFirst({
       where: { id, organizationId },
-      select: { id: true, inviteExpiresAt: true, departmentId: true, role: { select: { name: true } } },
+      select: { id: true, inviteExpiresAt: true, departmentId: true, role: { select: { name: true, level: true } } },
     });
     if (!target) throw new NotFoundException();
-    if (!canManageUserByHierarchy(actor.role, actor.userId, target.role.name, target.id)) {
+    if (!canManageUserByHierarchy(actor.role, actor.userId, roleLevel(target.role), target.id)) {
       throw new ForbiddenException();
     }
     this.assertSameDepartment(actor, target);
@@ -125,7 +126,7 @@ export class UsersService {
         teamMembers: { include: { team: true } },
       },
     });
-    if (!user || (actor && !canSeeRole(actor, user.role.name))) {
+    if (!user || (actor && !canSeeRole(actor, roleLevel(user.role)))) {
       throw new NotFoundException();
     }
     return user;
@@ -147,6 +148,7 @@ export class UsersService {
           select: {
             id: true,
             name: true,
+            level: true,
             organizationId: true,
             permissions: true,
             isSystem: true,
@@ -166,7 +168,7 @@ export class UsersService {
         permissions: await effectivePermissions(
           this.prisma,
           organizationId,
-          user.role.name,
+          roleLevel(user.role),
           user.role.permissions,
         ),
       },
@@ -351,10 +353,10 @@ export class UsersService {
     if (!canCreate) {
       throw new ForbiddenException('No puedes crear usuarios');
     }
-    if (operatorOnly && role.name !== 'WORKER') {
+    if (operatorOnly && roleLevel(role) !== 'WORKER') {
       throw new ForbiddenException('Solo puedes crear usuarios operario');
     }
-    if (!canAssignRole(actor.role, role.name)) {
+    if (!canAssignRole(actor.role, roleLevel(role))) {
       throw new ForbiddenException('No puedes crear usuarios con ese rol');
     }
     if (
@@ -418,14 +420,14 @@ export class UsersService {
         lastName: true,
         isActive: true,
         departmentId: true,
-        role: { select: { id: true, name: true } },
+        role: { select: { id: true, name: true, level: true } },
       },
     });
     if (!target) {
       throw new NotFoundException();
     }
 
-    if (managesOperatorsOnly(actor) && target.role.name !== 'WORKER') {
+    if (managesOperatorsOnly(actor) && roleLevel(target.role) !== 'WORKER') {
       throw new ForbiddenException('Solo puedes modificar el estado de los operarios');
     }
     if (
@@ -441,7 +443,7 @@ export class UsersService {
     }
 
     if (
-      !canManageUserByHierarchy(actor.role, actor.userId, target.role.name, target.id)
+      !canManageUserByHierarchy(actor.role, actor.userId, roleLevel(target.role), target.id)
     ) {
       throw new ForbiddenException(
         'Solo puedes modificar usuarios con un rol inferior al tuyo, o tu propio usuario',
@@ -464,10 +466,10 @@ export class UsersService {
       if (isSelf && !isAdmin && dto.roleId !== target.role.id) {
         throw new ForbiddenException('No puedes cambiar tu propio rol');
       }
-      if (managesOperatorsOnly(actor) && (target.role.name !== 'WORKER' || role.name !== 'WORKER')) {
+      if (managesOperatorsOnly(actor) && (roleLevel(target.role) !== 'WORKER' || roleLevel(role) !== 'WORKER')) {
         throw new ForbiddenException('Solo puedes mantener como operario a quien ya lo es');
       }
-      if (!canAssignRole(actor.role, role.name)) {
+      if (!canAssignRole(actor.role, roleLevel(role))) {
         throw new ForbiddenException('Solo puedes asignar roles inferiores al tuyo');
       }
       nextRoleId = role.id;
@@ -573,7 +575,7 @@ export class UsersService {
       select: {
         id: true,
         departmentId: true,
-        role: { select: { name: true } },
+        role: { select: { name: true, level: true } },
       },
     });
     if (!target) {
@@ -582,7 +584,7 @@ export class UsersService {
     if (managesOperatorsOnly(actor)) {
       throw new ForbiddenException('No puedes eliminar usuarios. Cambia el estado del operario');
     }
-    if (!canManageOtherUserByHierarchy(actor.role, target.role.name)) {
+    if (!canManageOtherUserByHierarchy(actor.role, roleLevel(target.role))) {
       throw new ForbiddenException(
         'Solo puedes eliminar usuarios con un rol inferior al tuyo',
       );
@@ -604,6 +606,7 @@ export class UsersService {
       select: {
         id: true,
         name: true,
+        level: true,
         permissions: true,
         isSystem: true,
         _count: { select: { users: true } },
