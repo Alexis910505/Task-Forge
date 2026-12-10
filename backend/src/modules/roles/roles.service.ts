@@ -64,7 +64,8 @@ export class RolesService {
       const inherited: Record<string, string> = {};
       for (const below of rolesBelow(roleLevel(r))) {
         for (const p of byName.get(below) ?? []) {
-          if (!r.permissions.includes(p) && !(p in inherited)) inherited[p] = below;
+          // También si el rol lo tiene marcado: quitárselo solo a él no tendría efecto.
+          if (!(p in inherited)) inherited[p] = below;
         }
       }
       return { ...r, inheritedPermissions: inherited };

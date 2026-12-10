@@ -98,6 +98,9 @@ function roleBadgeClass(roleName: string): string {
   }
 }
 
+/** El servidor se lo pone siempre a todos los roles (ver inventario). */
+const ALWAYS_GRANTED = 'assets:read';
+
 export function UsersRolesPage() {
   const { t } = useTranslation();
   const { user: currentUser, refreshProfile } = useAuth();
@@ -123,7 +126,12 @@ export function UsersRolesPage() {
   /** Los de fábrica solo los borra informática; los demás, cualquiera que los gestione. */
   const canDeleteRole = (r: RoleRow) => canEditRole(r) && (!r.isSystem || managesAccess);
   /** Nadie marca un permiso que él no tiene. Informática configura todos. */
-  const canTogglePermission = (perm: string) => managesAccess || userHasPermission(currentUser, perm);
+  const canTogglePermission = (perm: string) =>
+    perm !== ALWAYS_GRANTED && (managesAccess || userHasPermission(currentUser, perm));
+  const lockedPermissionReason = (perm: string) =>
+    perm === ALWAYS_GRANTED ? t('users.permissionAlways') : t('users.permissionNotYours');
+  /** Sin permiso para ver departamentos no se piden: el 403 reiniciaba la página entera. */
+  const canReadDepartments = userHasPermission(currentUser, 'departments:read');
   const canManageUsers = userHasPermission(currentUser, 'users:write');
   const canChooseDepartment = userHasPermission(currentUser, 'departments:write_all');
   const isAdmin = myLevel === 'ADMIN';
@@ -182,7 +190,7 @@ export function UsersRolesPage() {
     const [uRes, rRes, dRes] = await Promise.all([
       apiJson<UserRow[]>('/users'),
       apiJson<RoleRow[]>('/roles'),
-      apiJson<DeptRow[]>('/departments'),
+      canReadDepartments ? apiJson<DeptRow[]>('/departments') : null,
     ]);
     setLoading(false);
     if (!uRes.ok) {
@@ -195,10 +203,10 @@ export function UsersRolesPage() {
     if (rRes.ok && rRes.data) {
       setRoles(sortRolesByChain(rRes.data));
     }
-    if (dRes.ok && dRes.data) {
+    if (dRes?.ok && dRes.data) {
       setDepartments(dRes.data);
     }
-  }, [t]);
+  }, [t, canReadDepartments]);
 
   useEffect(() => {
     void load();
@@ -644,9 +652,9 @@ export function UsersRolesPage() {
       setError(await parseApiError(res, t('users.roleUpdateFailed')));
       return;
     }
-    setRoles((prev) =>
-      prev.map((r) => (r.id === role.id ? { ...r, permissions: [...next] } : r)),
-    );
+    // Los roles de encima lo heredan: se releen todos, no solo el que cambió.
+    const fresh = await apiJson<RoleRow[]>('/roles');
+    if (fresh.ok && fresh.data) setRoles(sortRolesByChain(fresh.data));
     if (currentUser?.role?.id === role.id) {
       await refreshProfile();
     }
@@ -872,7 +880,7 @@ export function UsersRolesPage() {
                       </td>
                       <td className="px-6 py-4 text-end">
                         {canOperateUser(u) ? (
-                          <div className="flex items-center justify-end gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                          <div className="flex items-center justify-end gap-1">
                             {u.isActive ? (
                               <button
                                 type="button"
@@ -890,6 +898,7 @@ export function UsersRolesPage() {
                               onClick={() => openEdit(u)}
                               className="rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-primary/10 hover:text-primary"
                               title={t('users.edit')}
+                              aria-label={t('users.edit')}
                             >
                               <span className="material-symbols-outlined text-xl">edit</span>
                             </button>
@@ -1000,7 +1009,7 @@ export function UsersRolesPage() {
                 <p className="text-sm text-on-surface-variant">{t('users.roleMembers')}</p>
                 <p className="text-xs text-on-surface-variant">
                   {t('users.rolePermCount', {
-                    count: (r.permissions?.length ?? 0) + Object.keys(r.inheritedPermissions ?? {}).length,
+                    count: new Set([...(r.permissions ?? []), ...Object.keys(r.inheritedPermissions ?? {})]).size,
                   })}
                 </p>
                 {canEditRole(r) ? (
@@ -1093,7 +1102,7 @@ export function UsersRolesPage() {
                           <td
                             key={role.id}
                             className="px-3 py-2 text-center"
-                            title={canEditRole(role) ? t('users.permissionNotYours') : undefined}
+                            title={canEditRole(role) ? lockedPermissionReason(perm) : undefined}
                           >
                             {has ? (
                               <span className="material-symbols-outlined text-lg text-tertiary">check_circle</span>
@@ -1404,7 +1413,7 @@ export function UsersRolesPage() {
                 </span>
                 <input
                   type="text"
-                  value={roleName}
+                  value={editingRole?.isSystem ? roleLabel(editingRole, t) : roleName}
                   onChange={(e) => setRoleName(e.target.value)}
                   disabled={editingRole?.isSystem}
                   required
@@ -1437,7 +1446,8 @@ export function UsersRolesPage() {
               ) : null}
               <div>
                 <span className="text-xs font-bold uppercase text-on-surface-variant">
-                  {t('users.rolePermissionsLabel')} ({rolePerms.size})
+                  {t('users.rolePermissionsLabel')} (
+                  {new Set([...rolePerms, ...Object.keys(editingRole?.inheritedPermissions ?? {})]).size})
                 </span>
                 <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-outline-variant p-2">
                   {permissionGroups().map((group) => (
@@ -1445,16 +1455,22 @@ export function UsersRolesPage() {
                       <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">
                         {t(group.labelKey)}
                       </p>
-                      {group.permissions.map((perm) => (
+                      {group.permissions.map((perm) => {
+                        const inheritedFrom = editingRole?.inheritedPermissions?.[perm];
+                        const lockedWhy = inheritedFrom
+                          ? t('users.inheritedFrom', { role: roleLabel(inheritedFrom, t) })
+                          : canTogglePermission(perm)
+                            ? null
+                            : lockedPermissionReason(perm);
+                        return (
                     <label
                       key={perm}
-                      title={canTogglePermission(perm) ? undefined : t('users.permissionNotYours')}
-                      className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-sm ${canTogglePermission(perm) ? 'cursor-pointer hover:bg-surface-container-low' : 'cursor-not-allowed opacity-50'}`}
+                      className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-sm ${!lockedWhy ? 'cursor-pointer hover:bg-surface-container-low' : 'cursor-not-allowed opacity-60'}`}
                     >
                       <input
                         type="checkbox"
-                        checked={rolePerms.has(perm)}
-                        disabled={!canTogglePermission(perm)}
+                        checked={rolePerms.has(perm) || Boolean(inheritedFrom) || perm === ALWAYS_GRANTED}
+                        disabled={Boolean(lockedWhy)}
                         onChange={() => toggleRolePerm(perm)}
                         className="mt-0.5 h-4 w-4 accent-primary"
                       />
@@ -1465,9 +1481,13 @@ export function UsersRolesPage() {
                             {permissionHint(perm, t)}
                           </span>
                         ) : null}
+                        {lockedWhy ? (
+                          <span className="block text-xs font-medium text-on-surface-variant">{lockedWhy}</span>
+                        ) : null}
                       </span>
                     </label>
-                      ))}
+                        );
+                      })}
                     </div>
                   ))}
                 </div>

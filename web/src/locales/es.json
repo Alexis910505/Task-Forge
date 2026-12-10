@@ -874,7 +874,8 @@
     "roleLevelBadge": "Nivel: {{level}}",
     "roleCustom": "Propio",
     "roleLevelHint": "Quién lo gestiona y qué ve: igual que el rol de ese nivel, en su departamento.",
-    "permissionNotYours": "No puedes cambiar un permiso que tú no tienes."
+    "permissionNotYours": "No puedes cambiar un permiso que tú no tienes.",
+    "permissionAlways": "Todos los roles lo tienen siempre."
   },
   "reports": {
     "title": "Reportes",
