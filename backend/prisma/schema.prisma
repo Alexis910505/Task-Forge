@@ -194,6 +194,8 @@ model User {
   totpSecret        String?
   totpEnabled       Boolean           @default(false)
   passwordChangedAt DateTime          @default(now())
+  /// Última vez que usó la aplicación (se anota como mucho una vez por minuto).
+  lastSeenAt        DateTime?
   firstName         String
   lastName          String
   isActive          Boolean           @default(true)

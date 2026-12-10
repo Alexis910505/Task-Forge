@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { isDepartmentBoundRole } from '../../core/security/role-chain';
+import { canManageOtherUserByHierarchy, roleLevel } from '../../core/security/role-permissions';
+import type { RequestUser } from '../../core/strategies/jwt.strategy';
 
 export const DASHBOARD_RECENT_ACTIVITY_LIMIT = 10;
 export const ACTIVITY_FEED_LIMIT = 50;
@@ -24,6 +27,30 @@ export class ActivityService {
         metadata: metadata ? (metadata as Prisma.InputJsonValue) : undefined,
         organizationId: organizationId ?? undefined,
       },
+    });
+  }
+
+  /** Solo roles por debajo del propio y, en la cadena de mando, solo de su departamento. */
+  async findConnections(actor: RequestUser) {
+    const users = await this.prisma.user.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        isActive: true,
+        id: { not: actor.userId },
+        ...(isDepartmentBoundRole(actor.role) ? { departmentId: actor.departmentId ?? '__none__' } : {}),
+      },
+      orderBy: [{ lastSeenAt: { sort: 'desc', nulls: 'last' } }, { firstName: 'asc' }],
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        lastSeenAt: true,
+        role: { select: { name: true, level: true } },
+      },
+    });
+    return users.filter((u) => {
+      const level = roleLevel(u.role);
+      return level !== 'ADMIN' && level !== actor.role && canManageOtherUserByHierarchy(actor.role, level);
     });
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -19,6 +19,9 @@ export type RequestUser = {
   teamIds: string[];
 };
 
+/** Cada cuánto, como mucho, se anota la última conexión de una persona. */
+const LAST_SEEN_EVERY_MS = 60_000;
+
 type JwtPayload = {
   sub: string;
   email: string;
@@ -29,6 +32,8 @@ type JwtPayload = {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+  private readonly logger = new Logger(JwtStrategy.name);
+
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
@@ -65,6 +70,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     ) {
       throw new UnauthorizedException('Esta red no está autorizada');
     }
+    this.touchLastSeen(user);
     return {
       userId: user.id,
       email: user.email,
@@ -81,5 +87,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       departmentId: user.departmentId ?? null,
       teamIds: user.teamMembers.map((m) => m.teamId),
     };
+  }
+
+  /** Sin esperar y sin romper la petición si falla: es solo informativo. */
+  private touchLastSeen(user: { id: string; lastSeenAt: Date | null; updatedAt: Date }): void {
+    const now = new Date();
+    if (user.lastSeenAt && now.getTime() - user.lastSeenAt.getTime() < LAST_SEEN_EVERY_MS) return;
+    this.prisma.user
+      .updateMany({ where: { id: user.id }, data: { lastSeenAt: now, updatedAt: user.updatedAt } })
+      .catch((err: unknown) => this.logger.warn(`No se anotó la última conexión: ${String(err)}`));
   }
 }
