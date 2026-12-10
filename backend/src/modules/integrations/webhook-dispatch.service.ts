@@ -38,7 +38,13 @@ export class WebhookDispatchService {
       this.logger.warn(`Webhook ${hook.id} no se entregó tras ${tryNumber} intentos`);
       return;
     }
-    setTimeout(() => void this.attempt(hook, event, body, tryNumber + 1), waitMs);
+    setTimeout(
+      () =>
+        void this.attempt(hook, event, body, tryNumber + 1).catch((err) =>
+          this.logger.warn(`Webhook ${hook.id}: reintento fallido: ${String(err)}`),
+        ),
+      waitMs,
+    );
   }
 
   private async post(
