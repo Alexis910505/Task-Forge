@@ -67,7 +67,7 @@ export default function App() {
         <Route path="/" element={<Navigate to={homePathFor(user)} replace />} />
         <Route path="/stats" element={<Permit permission="platform:read"><PlatformStatsPage /></Permit>} />
         <Route path="/dashboard" element={<Permit permission="dashboard:read"><DashboardPage /></Permit>} />
-        <Route path="/activity" element={<Permit permission="activity:read"><ActivityPage /></Permit>} />
+        <Route path="/activity" element={<Permit permission="activity:read_all"><ActivityPage /></Permit>} />
         <Route path="/kanban" element={<Permit permission="boards:read"><KanbanPage /></Permit>} />
         <Route path="/teams" element={<Permit permission="teams:read"><TeamsPage /></Permit>} />
         <Route path="/departments" element={<Permit permission="departments:read"><DepartmentsPage /></Permit>} />

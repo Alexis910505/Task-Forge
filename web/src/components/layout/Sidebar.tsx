@@ -15,7 +15,7 @@ const navRoutes = [
   { to: '/assets', key: 'nav.assets', icon: 'inventory_2', permission: 'assets:read' as const },
   { to: '/users', key: 'nav.users', icon: 'manage_accounts', permission: 'users:read' as const },
   { to: '/reports', key: 'nav.reports', icon: 'bar_chart', permission: 'reports:read' as const },
-  { to: '/activity', key: 'nav.activity', icon: 'history', permission: 'activity:read' as const },
+  { to: '/activity', key: 'nav.activity', icon: 'history', permission: 'activity:read_all' as const },
 ] as const;
 
 export function Sidebar() {

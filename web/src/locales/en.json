@@ -130,7 +130,6 @@
     "recentActivityHint": "Last 10 updates",
     "activeUsers": "{{count}} active users",
     "noActivity": "No recent activity.",
-    "viewAllActivity": "View all activity",
     "viewTask": "View task",
     "deptWorkloadTitle": "Team workload by department",
     "teamWorkloadTitle": "Workload by team",
@@ -833,7 +832,7 @@
       },
       "activity_read_all": {
         "label": "Organization-wide activity",
-        "hint": "They also see the last connection of the roles below theirs. Without it they only see activity on their own tasks"
+        "hint": "Opens the Activity section, with the last connection of the roles below theirs. On the dashboard, without it they only see activity on their own tasks"
       },
       "roles_write": {
         "label": "Manage lower roles",
@@ -923,10 +922,7 @@
   },
   "activity": {
     "title": "Activity",
-    "subtitle": "Last 50 updates across your organization",
-    "backToDashboard": "Back to dashboard",
-    "subtitleMine": "Latest updates on your tasks",
-    "lastSeenTitle": "Last connection",
+    "subtitle": "Last connection of the people with a role below yours",
     "lastSeenEmpty": "There is nobody with a role below yours.",
     "neverSeen": "No connection recorded"
   },
