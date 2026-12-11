@@ -92,7 +92,7 @@ Se trabaja en local. **Todo push a `main` se publica solo:**
 2. Si la web compila, se publica en Firebase. Si la API compila, Render la publica al llegar el commit. Una no espera a la otra. Si una compilación falla, esa parte no sale y se ve en la pestaña *Actions* de GitHub.
 3. Al arrancar, la API aplica sola las migraciones pendientes de Prisma ([migrate-and-start.js](backend/scripts/migrate-and-start.js)), por la conexión directa de Neon. Si una migración falla, Render mantiene la versión anterior.
 
-Un deploy completo tarda unos 5–10 minutos. La app móvil no se publica sola: hay que compilar el APK.
+Un deploy completo tarda unos 5–10 minutos. La app móvil no se publica sola: la versión para Google Play se compila a mano con el flujo *Android para Google Play* ([android-release.yml](.github/workflows/android-release.yml)). Cómo subirla a la tienda: [mobile/store/google-play.md](mobile/store/google-play.md). La política de privacidad de la tienda está en `/privacidad.html` del sitio web.
 
 Para publicar a mano si hiciera falta: en Render, *Manual Deploy*; para la web:
 
@@ -135,4 +135,4 @@ Se configuran en Render; los nombres están en [backend/.env.example](backend/.e
 - **Quitar "-ops" de la dirección web.** `taskforge-ops.web.app` no se puede renombrar, porque sale del ID del proyecto. Hay dos salidas gratis:
   - Crear otro sitio en el mismo proyecto, por ejemplo `taskforge.web.app` (no sabremos si el nombre está libre hasta intentarlo). Después hay que actualizar `CORS_ORIGIN` en Render.
   - Conectar un dominio propio (el dominio cuesta unos $10–15 al año).
-- **Compilar un APK** que apunte a la API online.
+- **Publicar en Google Play:** pasos en [mobile/store/google-play.md](mobile/store/google-play.md). Si cambia la dirección del sitio web, actualizar también la URL de la política de privacidad en Play Console.
