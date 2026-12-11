@@ -13,6 +13,7 @@ import '../../features/evidence/presentation/task_evidence_page.dart';
 import '../../features/kanban/presentation/kanban_page.dart';
 import '../../features/my_tasks/presentation/my_tasks_page.dart';
 import '../../features/notifications/presentation/notifications_page.dart';
+import '../../features/activity/presentation/activity_page.dart';
 import '../../features/organization/presentation/organization_page.dart';
 import '../../features/profile/presentation/profile_page.dart';
 import '../../features/reports/presentation/reports_page.dart';
@@ -46,23 +47,23 @@ void initAppRouter() {
         return '/login';
       }
       if (loggedIn && loggingIn) {
-        return '/dashboard';
+        return homePath();
       }
-      if (loggedIn && loc.startsWith('/reports')) {
-        if (!canReadReports()) {
-          return '/dashboard';
-        }
+      if (!loggedIn) {
+        return null;
       }
-      if (loggedIn && loc.startsWith('/settings')) {
-        if (!canWriteOrganization()) {
-          return '/dashboard';
-        }
-      }
-      if (loggedIn && loc.startsWith('/assets')) {
-        if (!canReadAssets()) {
-          return '/dashboard';
-        }
-      }
+      if (loc.startsWith('/dashboard') && !canReadDashboard()) return homePath();
+      if (loc.startsWith('/my-tasks') && !canReadTasks()) return homePath();
+      if (loc.startsWith('/kanban') && !canReadBoards()) return homePath();
+      if (loc.startsWith('/reports') && !canReadReports()) return homePath();
+      if (loc.startsWith('/settings') && !canWriteOrganization()) return homePath();
+      if (loc.startsWith('/assets') && !canReadAssets()) return homePath();
+      if (loc.startsWith('/activity') && !canReadConnections()) return homePath();
+      if (loc.startsWith('/notifications') && !canReadNotifications()) return homePath();
+      if (loc.startsWith('/organization') && !canReadOrganization()) return homePath();
+      if (loc.startsWith('/routines') && !canReadTasks()) return homePath();
+      if ((loc == '/tasks/new' || loc.endsWith('/edit')) && !canWriteTasks()) return homePath();
+      if (loc.startsWith('/tasks/') && !canReadTasks()) return homePath();
       return null;
     },
     routes: [
@@ -98,6 +99,11 @@ void initAppRouter() {
             path: '/reports',
             pageBuilder: (context, state) =>
                 const NoTransitionPage(child: ReportsPage()),
+          ),
+          GoRoute(
+            path: '/activity',
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: ActivityPage()),
           ),
           GoRoute(
             path: '/notifications',

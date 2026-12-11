@@ -22,25 +22,19 @@ class AppShell extends StatelessWidget {
 
   final Widget child;
 
-  bool _showBottomNav(String location) {
-    return location.startsWith('/my-tasks') ||
-        location.startsWith('/dashboard') ||
-        location.startsWith('/assets') ||
-        location.startsWith('/notifications') ||
-        location.startsWith('/profile');
-  }
-
-  int _bottomNavIndex(String location, bool canReadAssets) {
-    if (location.startsWith('/my-tasks')) return 0;
-    if (location.startsWith('/dashboard')) return 1;
-    if (canReadAssets && location.startsWith('/assets')) return 2;
-    if (location.startsWith('/notifications')) return canReadAssets ? 3 : 2;
-    if (location.startsWith('/profile')) return canReadAssets ? 4 : 3;
-    return 1;
+  bool _showBottomNav(String location, List<String> paths) {
+    return paths.any(location.startsWith);
   }
 
   @override
   Widget build(BuildContext context) {
+    return Obx(() {
+      Get.find<AuthController>().session.value;
+      return _shell(context);
+    });
+  }
+
+  Widget _shell(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
@@ -49,6 +43,12 @@ class AppShell extends StatelessWidget {
     final canReports = canReadReports();
     final hasAssetsAccess = canReadAssets();
     final canSettings = canWriteOrganization();
+    final canWork = canReadTasks();
+    final canPanel = canReadDashboard();
+    final canKanban = canReadBoards();
+    final canAlerts = canReadNotifications();
+    final canOrg = canReadOrganization();
+    final canConnections = canReadConnections();
 
     void go(String path) => context.go(path);
 
@@ -60,20 +60,19 @@ class AppShell extends StatelessWidget {
       }
     }
 
-    final showBottomNav = !wide && _showBottomNav(location);
-    final bottomIndex = _bottomNavIndex(location, hasAssetsAccess);
-
     final railDestinations = <NavigationRailDestination>[
-      NavigationRailDestination(
-        icon: const Icon(Icons.dashboard_outlined),
-        selectedIcon: const Icon(Icons.dashboard),
-        label: Text(l10n.navDashboard),
-      ),
-      NavigationRailDestination(
-        icon: const Icon(Icons.assignment_outlined),
-        selectedIcon: const Icon(Icons.assignment),
-        label: Text(l10n.navRailTasks),
-      ),
+      if (canPanel)
+        NavigationRailDestination(
+          icon: const Icon(Icons.dashboard_outlined),
+          selectedIcon: const Icon(Icons.dashboard),
+          label: Text(l10n.navDashboard),
+        ),
+      if (canWork)
+        NavigationRailDestination(
+          icon: const Icon(Icons.assignment_outlined),
+          selectedIcon: const Icon(Icons.assignment),
+          label: Text(l10n.navRailTasks),
+        ),
       if (canReports)
         NavigationRailDestination(
           icon: const Icon(Icons.bar_chart_outlined),
@@ -86,16 +85,24 @@ class AppShell extends StatelessWidget {
           selectedIcon: const Icon(Icons.inventory_2),
           label: Text(l10n.navAssets),
         ),
-      NavigationRailDestination(
-        icon: const Icon(Icons.view_kanban_outlined),
-        selectedIcon: const Icon(Icons.view_kanban),
-        label: Text(l10n.navKanban),
-      ),
-      NavigationRailDestination(
-        icon: const Icon(Icons.apartment_outlined),
-        selectedIcon: const Icon(Icons.apartment),
-        label: Text(l10n.navOrganization),
-      ),
+      if (canKanban)
+        NavigationRailDestination(
+          icon: const Icon(Icons.view_kanban_outlined),
+          selectedIcon: const Icon(Icons.view_kanban),
+          label: Text(l10n.navKanban),
+        ),
+      if (canOrg)
+        NavigationRailDestination(
+          icon: const Icon(Icons.apartment_outlined),
+          selectedIcon: const Icon(Icons.apartment),
+          label: Text(l10n.navOrganization),
+        ),
+      if (canConnections)
+        NavigationRailDestination(
+          icon: const Icon(Icons.history_outlined),
+          selectedIcon: const Icon(Icons.history),
+          label: Text(l10n.activityTitle),
+        ),
       NavigationRailDestination(
         icon: const Icon(Icons.person_outline),
         selectedIcon: const Icon(Icons.person),
@@ -110,12 +117,13 @@ class AppShell extends StatelessWidget {
     ];
 
     final railPaths = <String>[
-      '/dashboard',
-      '/my-tasks',
+      if (canPanel) '/dashboard',
+      if (canWork) '/my-tasks',
       if (canReports) '/reports',
       if (hasAssetsAccess) '/assets',
-      '/kanban',
-      '/organization',
+      if (canKanban) '/kanban',
+      if (canOrg) '/organization',
+      if (canConnections) '/activity',
       '/profile',
       if (canSettings) '/settings',
     ];
@@ -129,27 +137,30 @@ class AppShell extends StatelessWidget {
     }
 
     final bottomDestinations = <NavigationDestination>[
-      NavigationDestination(
-        icon: const Icon(Icons.assignment_outlined),
-        selectedIcon: const Icon(Icons.assignment),
-        label: l10n.navWork,
-      ),
-      NavigationDestination(
-        icon: const Icon(Icons.dashboard_outlined),
-        selectedIcon: const Icon(Icons.dashboard),
-        label: l10n.navDashboard,
-      ),
+      if (canWork)
+        NavigationDestination(
+          icon: const Icon(Icons.assignment_outlined),
+          selectedIcon: const Icon(Icons.assignment),
+          label: l10n.navWork,
+        ),
+      if (canPanel)
+        NavigationDestination(
+          icon: const Icon(Icons.dashboard_outlined),
+          selectedIcon: const Icon(Icons.dashboard),
+          label: l10n.navDashboard,
+        ),
       if (hasAssetsAccess)
         NavigationDestination(
           icon: const Icon(Icons.inventory_2_outlined),
           selectedIcon: const Icon(Icons.inventory_2),
           label: l10n.navAssets,
         ),
-      NavigationDestination(
-        icon: const Icon(Icons.notifications_outlined),
-        selectedIcon: const Icon(Icons.notifications),
-        label: l10n.navAlerts,
-      ),
+      if (canAlerts)
+        NavigationDestination(
+          icon: const Icon(Icons.notifications_outlined),
+          selectedIcon: const Icon(Icons.notifications),
+          label: l10n.navAlerts,
+        ),
       NavigationDestination(
         icon: const Icon(Icons.person_outline),
         selectedIcon: const Icon(Icons.person),
@@ -158,12 +169,22 @@ class AppShell extends StatelessWidget {
     ];
 
     final bottomPaths = <String>[
-      '/my-tasks',
-      '/dashboard',
+      if (canWork) '/my-tasks',
+      if (canPanel) '/dashboard',
       if (hasAssetsAccess) '/assets',
-      '/notifications',
+      if (canAlerts) '/notifications',
       '/profile',
     ];
+
+    // Actividad se abre desde la barra superior y conserva la barra de abajo.
+    final showBottomNav =
+        !wide &&
+        bottomDestinations.length >= 2 &&
+        _showBottomNav(location, [...bottomPaths, '/activity']);
+    final matchedBottom = bottomPaths.indexWhere(location.startsWith);
+    final bottomIndex = matchedBottom < 0 ? 0 : matchedBottom;
+
+    final navTheme = theme.navigationBarTheme;
 
     return Scaffold(
       appBar:
@@ -234,18 +255,32 @@ class AppShell extends StatelessWidget {
               : null,
       bottomNavigationBar:
           showBottomNav
-              ? NavigationBar(
-                selectedIndex: bottomIndex.clamp(
-                  0,
-                  bottomDestinations.length - 1,
+              ? NavigationBarTheme(
+                // En Actividad no hay ninguna pestaña activa que resaltar.
+                data:
+                    matchedBottom < 0
+                        ? navTheme.copyWith(
+                          indicatorColor: Colors.transparent,
+                          iconTheme: WidgetStatePropertyAll(navTheme.iconTheme?.resolve({})),
+                          labelTextStyle: WidgetStatePropertyAll(navTheme.labelTextStyle?.resolve({})),
+                        )
+                        : navTheme,
+                child: NavigationBar(
+                  selectedIndex: bottomIndex.clamp(0, bottomDestinations.length - 1),
+                  height: 72,
+                  onDestinationSelected: (i) {
+                    if (i >= 0 && i < bottomPaths.length) {
+                      go(bottomPaths[i]);
+                    }
+                  },
+                  destinations:
+                      matchedBottom < 0
+                          ? [
+                            for (final d in bottomDestinations)
+                              NavigationDestination(icon: d.icon, label: d.label),
+                          ]
+                          : bottomDestinations,
                 ),
-                height: 72,
-                onDestinationSelected: (i) {
-                  if (i >= 0 && i < bottomPaths.length) {
-                    go(bottomPaths[i]);
-                  }
-                },
-                destinations: bottomDestinations,
               )
               : null,
       body: Row(

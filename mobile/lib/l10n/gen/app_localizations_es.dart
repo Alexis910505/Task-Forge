@@ -126,6 +126,74 @@ class AppLocalizationsEs extends AppLocalizations {
   String get genericRequestError => 'No se pudo completar la solicitud';
 
   @override
+  String get loginNoServer => 'No hay conexión con el servidor.';
+
+  @override
+  String get activityTitle => 'Actividad';
+
+  @override
+  String get activitySubtitle =>
+      'Última conexión de las personas con un rol por debajo del tuyo';
+
+  @override
+  String get activityEmpty => 'No hay personas con un rol por debajo del tuyo.';
+
+  @override
+  String get activityFilterEmpty => 'No hay nadie en este grupo.';
+
+  @override
+  String get activityNeverSeen => 'Sin conexión registrada';
+
+  @override
+  String get activityCardToday => 'Conectados hoy';
+
+  @override
+  String activityCardInactive(int days) {
+    return 'Sin entrar hace $days días o más';
+  }
+
+  @override
+  String activityPending(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tareas pendientes',
+      one: '1 tarea pendiente',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activityOverdue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count atrasadas',
+      one: '1 atrasada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activityAwayDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count días sin entrar',
+      one: '1 día sin entrar',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get activityAwayWithTasks => 'tiene tareas pendientes';
+
+  @override
+  String activityMoreTasks(int count) {
+    return 'y $count más';
+  }
+
+  @override
   String get navWork => 'Trabajo';
 
   @override
@@ -984,7 +1052,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get profileRoleManager => 'Responsable de equipo';
 
   @override
-  String get profileRoleWorker => 'Técnico de campo';
+  String get profileRoleWorker => 'Operario';
 
   @override
   String get profileRoleInspector => 'Inspector';
