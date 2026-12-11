@@ -1,13 +1,11 @@
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/auth/AuthContext';
 import { Avatar } from '@/components/ui/Avatar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { activityIcon, activityTimelineMessage } from '@/lib/activityMessage';
 import { apiFetch } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/relativeTime';
-import { userHasPermission } from '@/lib/rolePermissions';
 import { TASK_STATUS_ORDER, taskStatusChartColor } from '@/lib/taskStatusColors';
 
 type DashboardPeriod = 'daily' | 'weekly' | 'monthly';
@@ -64,7 +62,6 @@ const CHART_TRACK = '#e2e7ff';
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
   const locale = i18n.language ?? 'es';
   const [period, setPeriod] = useState<DashboardPeriod>('daily');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -315,14 +312,6 @@ export function DashboardPage() {
               <li className="text-sm text-on-surface-variant">{t('dashboard.noActivity')}</li>
             )}
           </ul>
-          {userHasPermission(user, 'activity:read') ? (
-            <Link
-              to="/activity"
-              className="mt-6 block w-full rounded-lg border border-outline-variant py-2.5 text-center text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container-high"
-            >
-              {t('dashboard.viewAllActivity')}
-            </Link>
-          ) : null}
         </div>
       </div>
 

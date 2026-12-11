@@ -130,7 +130,6 @@
     "recentActivityHint": "Últimas 10 actualizaciones",
     "activeUsers": "{{count}} usuarios activos",
     "noActivity": "Sin actividad reciente.",
-    "viewAllActivity": "Ver toda la actividad",
     "viewTask": "Ver tarea",
     "deptWorkloadTitle": "Carga de trabajo por departamento",
     "teamWorkloadTitle": "Carga de trabajo por equipo",
@@ -833,7 +832,7 @@
       },
       "activity_read_all": {
         "label": "Actividad de toda la organización",
-        "hint": "También ve la última conexión de los roles por debajo del suyo. Sin esto solo ve la actividad de sus tareas"
+        "hint": "Abre el apartado Actividad, con la última conexión de los roles por debajo del suyo. En Trabajo, sin esto solo ve la actividad de sus tareas"
       },
       "roles_write": {
         "label": "Gestionar roles menores",
@@ -923,10 +922,7 @@
   },
   "activity": {
     "title": "Actividad",
-    "subtitle": "Últimas 50 actualizaciones de tu organización",
-    "backToDashboard": "Volver al panel",
-    "subtitleMine": "Últimas actualizaciones de tus tareas",
-    "lastSeenTitle": "Última conexión",
+    "subtitle": "Última conexión de las personas con un rol por debajo del tuyo",
     "lastSeenEmpty": "No hay personas con un rol por debajo del tuyo.",
     "neverSeen": "Sin conexión registrada"
   },
