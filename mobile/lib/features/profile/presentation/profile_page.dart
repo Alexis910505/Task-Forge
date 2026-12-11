@@ -4,6 +4,7 @@ import 'package:get/get.dart' hide FormData, MultipartFile, Response, Value;
 import 'package:go_router/go_router.dart';
 import 'package:task_forge_app/l10n/gen/app_localizations.dart';
 
+import '../../../core/i18n/role_label.dart';
 import '../../../core/layout/app_mobile_top_bar.dart';
 import '../../../core/security/user_permissions_provider.dart';
 import '../../../core/network/dio_provider.dart';
@@ -58,31 +59,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await Get.find<AuthController>().logout();
     if (mounted) {
       context.go('/login');
-    }
-  }
-
-  String _roleLabel(String role, AppLocalizations l10n) {
-    switch (role) {
-      case 'ADMIN':
-        return l10n.profileRoleAdmin;
-      case 'IT':
-        return l10n.profileRoleIt;
-      case 'DEPT_HEAD':
-        return l10n.profileRoleDeptHead;
-      case 'SUPERVISOR':
-        return l10n.profileRoleSupervisor;
-      case 'TEAM_LEAD':
-        return l10n.profileRoleTeamLead;
-      case 'WORKER':
-        return l10n.profileRoleWorker;
-      case 'MANAGER':
-        return l10n.profileRoleManager;
-      case 'INSPECTOR':
-        return l10n.profileRoleInspector;
-      case 'VIEWER':
-        return l10n.profileRoleViewer;
-      default:
-        return role.replaceAll('_', ' ');
     }
   }
 
@@ -155,7 +131,7 @@ class _ProfilePageState extends State<ProfilePage> {
               fullName: fullName.isNotEmpty ? fullName : l10n.navProfile,
               department:
                   deptName.isNotEmpty ? deptName : l10n.profileNoDepartment,
-              roleLabel: roleName.isNotEmpty ? _roleLabel(roleName, l10n) : '—',
+              roleLabel: roleName.isNotEmpty ? roleLabel(roleName, l10n) : '—',
               onEditTap:
                   canWriteOrganization() ? () => context.go('/settings') : null,
             ),

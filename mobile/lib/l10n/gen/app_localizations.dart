@@ -314,6 +314,84 @@ abstract class AppLocalizations {
   /// **'Could not complete the request'**
   String get genericRequestError;
 
+  /// No description provided for @loginNoServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot reach the server.'**
+  String get loginNoServer;
+
+  /// No description provided for @activityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity'**
+  String get activityTitle;
+
+  /// No description provided for @activitySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Last connection of the people with a role below yours'**
+  String get activitySubtitle;
+
+  /// No description provided for @activityEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nobody with a role below yours.'**
+  String get activityEmpty;
+
+  /// No description provided for @activityFilterEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody in this group.'**
+  String get activityFilterEmpty;
+
+  /// No description provided for @activityNeverSeen.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection recorded'**
+  String get activityNeverSeen;
+
+  /// No description provided for @activityCardToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected today'**
+  String get activityCardToday;
+
+  /// No description provided for @activityCardInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Away for {days} days or more'**
+  String activityCardInactive(int days);
+
+  /// No description provided for @activityPending.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 pending task} other{{count} pending tasks}}'**
+  String activityPending(int count);
+
+  /// No description provided for @activityOverdue.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 overdue} other{{count} overdue}}'**
+  String activityOverdue(int count);
+
+  /// No description provided for @activityAwayDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day away} other{{count} days away}}'**
+  String activityAwayDays(int count);
+
+  /// No description provided for @activityAwayWithTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'has pending tasks'**
+  String get activityAwayWithTasks;
+
+  /// No description provided for @activityMoreTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'and {count} more'**
+  String activityMoreTasks(int count);
+
   /// No description provided for @navWork.
   ///
   /// In en, this message translates to:
@@ -1877,7 +1955,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileRoleWorker.
   ///
   /// In en, this message translates to:
-  /// **'Field technician'**
+  /// **'Worker'**
   String get profileRoleWorker;
 
   /// No description provided for @profileRoleInspector.

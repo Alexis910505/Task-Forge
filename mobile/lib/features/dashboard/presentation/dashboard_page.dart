@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/i18n/relative_time.dart';
 import '../../../core/network/dio_provider.dart';
+import '../../../core/security/user_permissions_provider.dart';
 import '../../../core/offline/offline_providers.dart';
 import '../../../core/realtime/realtime_service.dart';
 import '../../../core/layout/app_mobile_top_bar.dart';
@@ -277,7 +278,7 @@ class _DashboardPageState extends State<DashboardPage> {
             ],
           ),
         ),
-        if (!wide)
+        if (!wide && canWriteTasks())
           Positioned(
             right: 20,
             bottom: 20,

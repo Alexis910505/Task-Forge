@@ -365,14 +365,15 @@ class _NotificationSectionView extends StatelessWidget {
                 l10n: l10n,
                 locale: locale,
                 onMarkRead: () => onMarkRead(item.id),
-                onOpenTask: () async {
-                  final taskId =
-                      NotificationMetadata.parse(item.metadata).taskId;
-                  if (taskId == null) return;
-                  await onMarkRead(item.id);
-                  if (context.mounted) {
-                    context.push('/tasks/$taskId');
-                  }
+                onOpenTask: switch (NotificationMetadata.parse(item.metadata).taskId) {
+                  final taskId? => () async {
+                    await onMarkRead(item.id);
+                    if (context.mounted) {
+                      context.push('/tasks/$taskId');
+                    }
+                  },
+                  // Sin tarea que abrir: al tocarla solo se marca como leída.
+                  null => null,
                 },
               ),
             ),
@@ -411,44 +412,26 @@ class _NotificationCard extends StatelessWidget {
         isUnread && onOpenTask != null && item.type == 'TASK_ASSIGNED';
     final statusLabel = statusLabelForNotification(meta.status, l10n, scheme);
 
+    // El borde redondeado es uniforme y la franja va dentro, recortada: un borde con
+    // lados distintos y esquinas redondeadas no se puede dibujar y deja la tarjeta vacía.
     return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap:
-            onOpenTask != null
-                ? () => onOpenTask!()
-                : (isUnread ? onMarkRead : null),
+      color:
+          isUnread
+              ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.05), scheme.surface)
+              : scheme.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: item.read ? 0.5 : 1)),
+      ),
+      child: InkWell(
+        onTap: onOpenTask != null ? () => onOpenTask!() : (isUnread ? onMarkRead : null),
         child: Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color:
-                isUnread
-                    ? scheme.primary.withValues(alpha: 0.05)
-                    : scheme.surface.withValues(alpha: item.read ? 0.5 : 1),
-            borderRadius: BorderRadius.circular(12),
-            border: Border(
-              left:
-                  isUnread
-                      ? BorderSide(color: scheme.primary, width: 4)
-                      : BorderSide.none,
-              top: BorderSide(
-                color: scheme.outlineVariant.withValues(
-                  alpha: item.read ? 0.5 : 1,
-                ),
-              ),
-              right: BorderSide(
-                color: scheme.outlineVariant.withValues(
-                  alpha: item.read ? 0.5 : 1,
-                ),
-              ),
-              bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(
-                  alpha: item.read ? 0.5 : 1,
-                ),
-              ),
-            ),
-          ),
+          decoration:
+              isUnread
+                  ? BoxDecoration(border: Border(left: BorderSide(color: scheme.primary, width: 4)))
+                  : null,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

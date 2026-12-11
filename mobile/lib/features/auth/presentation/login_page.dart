@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/branding/app_logo.dart';
 import '../../../core/config/env.dart';
+import '../../../core/security/user_permissions_provider.dart';
 import '../application/auth_repository.dart';
 
 class LoginPage extends StatefulWidget {
@@ -95,7 +96,7 @@ class _LoginPageState extends State<LoginPage> {
         code,
         persistSessionOnDisk: _keepSignedIn,
       );
-      if (mounted) context.go('/dashboard');
+      if (mounted) context.go(homePath());
     } on PlatformException catch (e) {
       if (mounted) {
         setState(
@@ -133,6 +134,9 @@ class _LoginPageState extends State<LoginPage> {
         if (m is List) {
           return m.map((x) => '$x').join(', ');
         }
+      }
+      if (e.type == DioExceptionType.connectionError || e.type == DioExceptionType.connectionTimeout) {
+        return l10n.loginNoServer;
       }
       return e.message ?? l10n.genericRequestError;
     }
@@ -203,7 +207,7 @@ class _LoginPageState extends State<LoginPage> {
           persistSessionOnDisk: _keepSignedIn,
         );
       }
-      if (mounted) context.go('/dashboard');
+      if (mounted) context.go(homePath());
     } catch (e) {
       final code = _errorCode(e);
       final data = e is DioException && e.response?.data is Map ? e.response!.data as Map : null;
@@ -343,7 +347,11 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             suffixIcon: IconButton(
                               onPressed: () => setState(() => _showPassword = !_showPassword),
-                              icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                              icon: Icon(
+                                _showPassword ? Icons.visibility_off : Icons.visibility,
+                                color: scheme.onSurfaceVariant,
+                                size: 22,
+                              ),
                               tooltip: _showPassword ? l10n.loginHidePassword : l10n.loginShowPassword,
                             ),
                           ),

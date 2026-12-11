@@ -127,6 +127,74 @@ class AppLocalizationsEn extends AppLocalizations {
   String get genericRequestError => 'Could not complete the request';
 
   @override
+  String get loginNoServer => 'Cannot reach the server.';
+
+  @override
+  String get activityTitle => 'Activity';
+
+  @override
+  String get activitySubtitle =>
+      'Last connection of the people with a role below yours';
+
+  @override
+  String get activityEmpty => 'There is nobody with a role below yours.';
+
+  @override
+  String get activityFilterEmpty => 'Nobody in this group.';
+
+  @override
+  String get activityNeverSeen => 'No connection recorded';
+
+  @override
+  String get activityCardToday => 'Connected today';
+
+  @override
+  String activityCardInactive(int days) {
+    return 'Away for $days days or more';
+  }
+
+  @override
+  String activityPending(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pending tasks',
+      one: '1 pending task',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activityOverdue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count overdue',
+      one: '1 overdue',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String activityAwayDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days away',
+      one: '1 day away',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get activityAwayWithTasks => 'has pending tasks';
+
+  @override
+  String activityMoreTasks(int count) {
+    return 'and $count more';
+  }
+
+  @override
   String get navWork => 'Work';
 
   @override
@@ -979,7 +1047,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileRoleManager => 'Team lead';
 
   @override
-  String get profileRoleWorker => 'Field technician';
+  String get profileRoleWorker => 'Worker';
 
   @override
   String get profileRoleInspector => 'Inspector';

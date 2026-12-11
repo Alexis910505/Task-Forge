@@ -4,6 +4,8 @@ import 'package:get/get.dart' hide FormData, MultipartFile, Response;
 
 import '../../../core/network/dio_provider.dart';
 import '../../../core/realtime/realtime_service.dart';
+import '../../../core/security/user_permissions_provider.dart';
+import '../../auth/application/auth_repository.dart';
 
 class NotificationsUnreadController extends GetxController {
   final count = 0.obs;
@@ -11,6 +13,7 @@ class NotificationsUnreadController extends GetxController {
   final revision = 0.obs;
   StreamSubscription<Map<String, Object?>>? _sub;
   Timer? _poll;
+  Worker? _sessionWorker;
 
   @override
   void onInit() {
@@ -25,6 +28,8 @@ class NotificationsUnreadController extends GetxController {
         Future.microtask(refreshCount);
       }
     });
+    // Al entrar o cambiar de cuenta, sin esperar al siguiente sondeo.
+    _sessionWorker = ever(Get.find<AuthController>().session, (_) => refreshCount());
     Future.microtask(refreshCount);
     // Respaldo si el socket cae (similar al polling de la web).
     _poll = Timer.periodic(const Duration(seconds: 60), (_) {
@@ -33,6 +38,10 @@ class NotificationsUnreadController extends GetxController {
   }
 
   Future<void> refreshCount() async {
+    if (!canReadNotifications()) {
+      count.value = 0;
+      return;
+    }
     try {
       final dio = Get.find<ApiClient>().dio;
       final res = await dio.get<Map<String, dynamic>>(
@@ -51,6 +60,7 @@ class NotificationsUnreadController extends GetxController {
   void onClose() {
     _sub?.cancel();
     _poll?.cancel();
+    _sessionWorker?.dispose();
     super.onClose();
   }
 }
