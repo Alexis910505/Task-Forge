@@ -924,7 +924,21 @@
     "title": "Actividad",
     "subtitle": "Última conexión de las personas con un rol por debajo del tuyo",
     "lastSeenEmpty": "No hay personas con un rol por debajo del tuyo.",
-    "neverSeen": "Sin conexión registrada"
+    "neverSeen": "Sin conexión registrada",
+    "card_today": "Conectados hoy",
+    "card_inactive": "Sin entrar hace {{days}} días o más",
+    "card_never": "Sin conexión registrada",
+    "filterEmpty": "No hay nadie en este grupo.",
+    "pending_one": "{{count}} tarea pendiente",
+    "pending_other": "{{count}} tareas pendientes",
+    "overdue_one": "{{count}} atrasada",
+    "overdue_other": "{{count}} atrasadas",
+    "awayDays_one": "{{count}} día sin entrar",
+    "awayDays_other": "{{count}} días sin entrar",
+    "awayNever": "Sin conexión registrada",
+    "awayWithTasks": "tiene tareas pendientes",
+    "moreTasks_one": "y {{count}} más",
+    "moreTasks_other": "y {{count}} más"
   },
   "notifications": {
     "title": "Notificaciones",

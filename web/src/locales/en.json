@@ -924,7 +924,21 @@
     "title": "Activity",
     "subtitle": "Last connection of the people with a role below yours",
     "lastSeenEmpty": "There is nobody with a role below yours.",
-    "neverSeen": "No connection recorded"
+    "neverSeen": "No connection recorded",
+    "card_today": "Connected today",
+    "card_inactive": "Away for {{days}} days or more",
+    "card_never": "No connection recorded",
+    "filterEmpty": "Nobody in this group.",
+    "pending_one": "{{count}} pending task",
+    "pending_other": "{{count}} pending tasks",
+    "overdue_one": "{{count}} overdue",
+    "overdue_other": "{{count}} overdue",
+    "awayDays_one": "{{count}} day away",
+    "awayDays_other": "{{count}} days away",
+    "awayNever": "No connection recorded",
+    "awayWithTasks": "has pending tasks",
+    "moreTasks_one": "and {{count}} more",
+    "moreTasks_other": "and {{count}} more"
   },
   "notifications": {
     "title": "Notifications",
