@@ -1,0 +1,129 @@
+# Genera la app de Android firmada para Google Play (archivo .aab).
+# Se lanza a mano: Actions > «Android para Google Play» > Run workflow.
+#
+# Secretos que necesita (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64   la clave de subida (upload-keystore.jks) en base64
+#   ANDROID_KEY_PASSWORD      su contraseña
+#   PLAY_SERVICE_ACCOUNT_JSON opcional: cuenta de servicio de Google Play para subirla sola.
+#                             Sin este secreto, el .aab queda para descargar desde la ejecución.
+name: Android para Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Pista de Google Play (solo si está la cuenta de servicio)
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      status:
+        description: Estado de la versión subida (draft mientras la app no esté publicada)
+        type: choice
+        options: [draft, completed]
+        default: draft
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+env:
+  API_URL: https://taskforge-api-rolx.onrender.com
+  PACKAGE_NAME: com.taskforge.app.task_forge_app
+  FLUTTER_VERSION: 3.44.8
+
+jobs:
+  build:
+    name: Compilar y firmar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar secretos de firma
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Faltan los secretos ANDROID_KEYSTORE_BASE64 o ANDROID_KEY_PASSWORD. Sin ellos la app saldría firmada con la clave de desarrollo y Google Play la rechaza."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Preparar la clave de subida
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/upload-keystore.jks"
+            echo "storePassword=$KEY_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=upload"
+          } > android/key.properties
+
+      # Google Play exige que cada subida tenga un número de versión mayor que la anterior.
+      # Se usa el número de ejecución de este flujo (+1, porque la versión 1 puede subirse a mano).
+      - name: Compilar .aab
+        run: |
+          flutter build appbundle --release \
+            --build-number=$(( ${{ github.run_number }} + 1 )) \
+            --dart-define=API_BASE=${{ env.API_URL }}
+
+      - name: Comprobar la firma
+        run: |
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile "$AAB" | grep -q "CN=TaskForge" || {
+            echo "::error::El .aab no está firmado con la clave de subida."; exit 1; }
+
+      - name: Borrar la clave del runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" android/key.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taskforge-android-aab
+          path: mobile/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+  publish:
+    name: Subir a Google Play
+    needs: [build]
+    runs-on: ubuntu-latest
+    env:
+      HAS_PLAY_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+    steps:
+      - name: Sin cuenta de servicio
+        if: env.HAS_PLAY_ACCOUNT != 'true'
+        run: echo "No está el secreto PLAY_SERVICE_ACCOUNT_JSON. Descarga el .aab de esta ejecución y súbelo a mano en Play Console."
+
+      - uses: actions/download-artifact@v4
+        if: env.HAS_PLAY_ACCOUNT == 'true'
+        with:
+          name: taskforge-android-aab
+
+      - uses: r0adkll/upload-google-play@v1
+        if: env.HAS_PLAY_ACCOUNT == 'true'
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: app-release.aab
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
